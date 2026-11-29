@@ -954,8 +954,11 @@ lk_node() {
   fetch_quiet https://nodejs.org/dist/index.tab | awk -F'\t' 'NR > 1 && $10 != "-" && $10 != "" && !x {x = $1} END {print x}'
 }
 lk_python() {
-  # Newest stable CPython uv can download (skips alpha/beta/rc and free-threaded builds)
-  timeout_cmd 60 "$(command -v uv)" python list 2>/dev/null \
+  # Newest stable CPython uv can download (skips alpha/beta/rc and free-threaded builds).
+  # --only-downloads: a plain list also has the Pythons already here (e.g. Homebrew's python@3.15),
+  # whose version uv may have no download for ("No download found for request")
+  { timeout_cmd 60 "$(command -v uv)" python list --only-downloads 2>/dev/null \
+      || timeout_cmd 60 "$(command -v uv)" python list 2>/dev/null; } \
     | sed -n 's/^cpython-\([0-9]*\.[0-9]*\.[0-9]*\)-.*/\1/p' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1
 }
 lk_appcast() { # lk_appcast URL: "VERSION ZIP-URL" of the newest release in a macOS app's update feed (Sparkle)
@@ -1983,7 +1986,10 @@ job_uv() {
     PY_ARG=(); [ -n "$PY_LATEST" ] && PY_ARG=("$PY_LATEST")
     step "Installing Python ${PY_LATEST:-latest} with uv"
     # --default (adds python / python3 next to python3.X) is marked experimental; hide that warning
-    if uv python install --default ${PY_ARG[@]+"${PY_ARG[@]}"} >"$TMP/uv-python.log" 2>&1 && [ -x "$LOCAL_BIN/python3" ]; then
+    # (a version uv has no download for: once more without one, uv then picks the newest it has)
+    if { uv python install --default ${PY_ARG[@]+"${PY_ARG[@]}"} >"$TMP/uv-python.log" 2>&1 \
+         || { [ ${#PY_ARG[@]} -gt 0 ] && grep -qs 'No download found' "$TMP/uv-python.log" \
+              && uv python install --default >>"$TMP/uv-python.log" 2>&1; }; } && [ -x "$LOCAL_BIN/python3" ]; then
       hash -r; v="$("$LOCAL_BIN/python3" --version | awk '{print $2}')"
       if [ -n "$PY_CUR" ]; then did "Python $v (was $PY_CUR)"; else did "Python $v"; fi
     else
