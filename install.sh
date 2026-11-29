@@ -1987,7 +1987,10 @@ job_uv() {
       hash -r; v="$("$LOCAL_BIN/python3" --version | awk '{print $2}')"
       if [ -n "$PY_CUR" ]; then did "Python $v (was $PY_CUR)"; else did "Python $v"; fi
     else
-      cat "$TMP/uv-python.log" >&2; failed "Python ${PY_LATEST:-latest} (uv)"
+      cat "$TMP/uv-python.log" >&2
+      # uv's own reason, its last line, in the summary too
+      r="$(sed "s/${ESC}\[[0-9;]*[A-Za-z]//g; /^[[:space:]]*$/d" "$TMP/uv-python.log" | tail -n 1 | cut -c1-140 || true)"
+      failed "Python ${PY_LATEST:-latest} (uv${r:+: $r})"
     fi
   elif [ "$NEED_PY" = 1 ]; then
     failed "Python (needs uv)"
