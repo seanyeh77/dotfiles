@@ -159,7 +159,7 @@ Leave it off for servers whose firewall you cannot change (school or competition
 | `Ctrl-T` | fzf: pick files and insert their paths (`nvim ` then `Ctrl-T`) |
 | `Alt-C` | fzf: pick a folder and cd into it (Option-C on macOS; Left Option is Alt in iTerm2 and Ghostty) |
 | `**<Tab>` | fzf completion, e.g. `cd **<Tab>`, `ssh **<Tab>`, `kill **<Tab>` |
-| `sshk host` | ssh, but first copy your ed25519 key (`~/.ssh/id_ed25519`, created if missing) to the host if needed, so later logins need no password |
+| `sshk host` | ssh, but first copy your ed25519 key (`~/.ssh/id_ed25519`, created if missing) to the host if needed, so later logins need no password. Takes ssh's arguments in any order, e.g. `sshk user@host -J jump` |
 
 On a home folder reached through a link (NFS homes such as `/u/cs/...` → `/net/...`), env.sh also sets `CLAUDE_CODE_PLUGIN_CACHE_DIR` to the real path of `~/.claude/plugins`: otherwise Claude Code takes its plugin folder for a network drive and ignores most plugins. The installer then adds such marketplaces again and reinstalls their plugins.
 
