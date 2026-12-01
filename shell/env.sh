@@ -83,11 +83,31 @@ esac
 # sshk HOST: ssh, but first copy your ed25519 key there if the host does not accept it yet (asks
 # for the password once), so later logins need no password. Creates ~/.ssh/id_ed25519 if missing
 # (an RSA key is not used, even if you have one).
+# ssh-copy-id takes only -p, -o and -F, all before the host: turn ssh's arguments into those, in any
+# order (e.g. `sshk user@host -J jump` -> `ssh-copy-id -o ProxyJump=jump user@host`). Other options
+# are dropped, and so is a remote command after the host. A subshell, so set -- stays local.
+_sshk_copy() (
+  _key="$1"; shift; _host=""; _n=$#
+  while [ "$_n" -gt 0 ]; do
+    _a="$1"; shift; _n=$((_n - 1))
+    case "$_a" in
+      -J) set -- "$@" -o "ProxyJump=$1"; shift; _n=$((_n - 1)) ;;
+      -J*) set -- "$@" -o "ProxyJump=${_a#-J}" ;;
+      -p|-o|-F) set -- "$@" "$_a" "$1"; shift; _n=$((_n - 1)) ;;
+      -p*|-o*|-F*) set -- "$@" "$_a" ;;
+      -[bcDEeiIlLmOQRSwW]) shift; _n=$((_n - 1)) ;; # an option with a value ssh-copy-id does not take
+      -*) ;;
+      *) [ -n "$_host" ] || _host="$_a" ;;
+    esac
+  done
+  [ -n "$_host" ] || { echo "sshk: no host given" >&2; return 1; }
+  ssh-copy-id -i "$_key" "$@" "$_host"
+)
 sshk() {
   _k="$HOME/.ssh/id_ed25519"
   [ -f "$_k.pub" ] || ssh-keygen -q -t ed25519 -N "" -f "$_k" || return
   if ! command ssh -o BatchMode=yes -o ConnectTimeout=5 -o IdentitiesOnly=yes -i "$_k" "$@" true >/dev/null 2>&1; then
-    ssh-copy-id -i "$_k.pub" "$@" || return
+    _sshk_copy "$_k.pub" "$@" || return
   fi
   ssh "$@" # the ssh alias above when it is set (tssh / trzsz), else plain OpenSSH
 }
