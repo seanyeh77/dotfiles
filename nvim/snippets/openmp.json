@@ -19,7 +19,7 @@
   "omp parallel for reduction": {
     "prefix": "omp_parallel_for_reduction",
     "body": [
-      "#pragma omp parallel for reduction(${1|+,*,-,max,min,&,\\|,^,&&|}:${2:sum})$0"
+      "#pragma omp parallel for reduction(${1|+,*,-,max,min,&,\\|,^,&&,\\|\\||}:${2:sum})$0"
     ],
     "description": "#pragma omp parallel for reduction(op:var): combine each thread's var at the end"
   },
@@ -137,11 +137,14 @@
     "description": "#pragma omp taskloop: split a loop into tasks"
   },
   "omp target": {
-    "prefix": "omp_target_teams",
+    "prefix": "omp_target",
     "body": [
-      "#pragma omp target teams distribute parallel for map(${1|to,from,tofrom|}:${2:a}[0:${3:n}])$0"
+      "#pragma omp target map(${1|to,from,tofrom,alloc|}:${2:a}[0:${3:n}])",
+      "{",
+      "\t$0",
+      "}"
     ],
-    "description": "#pragma omp target teams distribute parallel for: offload a loop to the GPU"
+    "description": "#pragma omp target: run the block on the device"
   },
   "clause schedule": {
     "prefix": "omp_schedule",
@@ -153,7 +156,7 @@
   "clause reduction": {
     "prefix": "omp_reduction",
     "body": [
-      "reduction(${1|+,*,-,max,min,&,\\|,^,&&|}:${2:sum})$0"
+      "reduction(${1|+,*,-,max,min,&,\\|,^,&&,\\|\\||}:${2:sum})$0"
     ],
     "description": "reduction(op:var) clause"
   },
@@ -215,5 +218,237 @@
       "printf(\"%.3f s\\n\", omp_get_wtime() - ${1:t0});"
     ],
     "description": "time a section with omp_get_wtime()"
+  },
+  "omp ordered": {
+    "prefix": "omp_ordered",
+    "body": [
+      "#pragma omp ordered",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "#pragma omp ordered: run this part of the loop body in loop order (loop needs the ordered clause)"
+  },
+  "omp flush": {
+    "prefix": "omp_flush",
+    "body": [
+      "#pragma omp flush$0"
+    ],
+    "description": "#pragma omp flush: make this thread's writes visible to the others"
+  },
+  "omp taskgroup": {
+    "prefix": "omp_taskgroup",
+    "body": [
+      "#pragma omp taskgroup",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "#pragma omp taskgroup: wait for the tasks created in the block and their descendants"
+  },
+  "omp threadprivate": {
+    "prefix": "omp_threadprivate",
+    "body": [
+      "#pragma omp threadprivate(${1:x})$0"
+    ],
+    "description": "#pragma omp threadprivate(var): each thread keeps its own copy of a global or static variable"
+  },
+  "omp loop": {
+    "prefix": "omp_loop",
+    "body": [
+      "#pragma omp loop${1| , bind(thread), bind(parallel), bind(teams)|}$0"
+    ],
+    "description": "#pragma omp loop: the loop iterations may run concurrently; the compiler picks how"
+  },
+  "omp scope": {
+    "prefix": "omp_scope",
+    "body": [
+      "#pragma omp scope",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "#pragma omp scope: a block that the team runs together, with private/reduction clauses (OpenMP 5.1)"
+  },
+  "omp cancel": {
+    "prefix": "omp_cancel",
+    "body": [
+      "#pragma omp ${1|cancel,cancellation point|} ${2|for,parallel,sections,taskgroup|}$0"
+    ],
+    "description": "#pragma omp cancel / cancellation point: stop the enclosing construct early (needs OMP_CANCELLATION=true)"
+  },
+  "omp teams": {
+    "prefix": "omp_teams",
+    "body": [
+      "#pragma omp teams num_teams(${1:4})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "#pragma omp teams: a league of thread teams (usually inside target)"
+  },
+  "omp distribute": {
+    "prefix": "omp_distribute",
+    "body": [
+      "#pragma omp distribute${1| , parallel for, parallel for simd, simd|}$0"
+    ],
+    "description": "#pragma omp distribute: split the next loop across teams"
+  },
+  "omp parallel loop": {
+    "prefix": "omp_parallel_loop",
+    "body": [
+      "#pragma omp parallel loop$0"
+    ],
+    "description": "#pragma omp parallel loop: parallel region plus loop directive"
+  },
+  "omp target data": {
+    "prefix": "omp_target_data",
+    "body": [
+      "#pragma omp target data map(${1|to,from,tofrom,alloc|}:${2:a}[0:${3:n}])",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "#pragma omp target data: keep arrays on the device for the whole block"
+  },
+  "omp target update": {
+    "prefix": "omp_target_update",
+    "body": [
+      "#pragma omp target update ${1|to,from|}(${2:a}[0:${3:n}])$0"
+    ],
+    "description": "#pragma omp target update: copy data between host and device inside a target data region"
+  },
+  "omp target enter data": {
+    "prefix": "omp_target_enter_data",
+    "body": [
+      "#pragma omp target enter data map(${1|to,alloc|}:${2:a}[0:${3:n}])$0"
+    ],
+    "description": "#pragma omp target enter data: copy or allocate on the device until exit data"
+  },
+  "omp target exit data": {
+    "prefix": "omp_target_exit_data",
+    "body": [
+      "#pragma omp target exit data map(${1|from,release,delete|}:${2:a}[0:${3:n}])$0"
+    ],
+    "description": "#pragma omp target exit data: copy back or free device data"
+  },
+  "omp declare target": {
+    "prefix": "omp_declare_target",
+    "body": [
+      "#pragma omp declare target",
+      "$0",
+      "#pragma omp end declare target"
+    ],
+    "description": "#pragma omp declare target: compile the functions and globals in between for the device too"
+  },
+  "omp declare simd": {
+    "prefix": "omp_declare_simd",
+    "body": [
+      "#pragma omp declare simd$0"
+    ],
+    "description": "#pragma omp declare simd: also build a vector version of the next function"
+  },
+  "clause depend": {
+    "prefix": "omp_depend",
+    "body": [
+      "depend(${1|in,out,inout,mutexinoutset,inoutset|}:${2:x})$0"
+    ],
+    "description": "depend(type:var) clause: order tasks by the data they read and write"
+  },
+  "clause if": {
+    "prefix": "omp_if",
+    "body": [
+      "if(${1:n > 1000})$0"
+    ],
+    "description": "if(cond) clause: only run in parallel (or on the device) when cond is true"
+  },
+  "clause proc_bind": {
+    "prefix": "omp_proc_bind",
+    "body": [
+      "proc_bind(${1|close,spread,primary,master|})$0"
+    ],
+    "description": "proc_bind(policy) clause: where threads are placed on cores"
+  },
+  "clause simdlen": {
+    "prefix": "omp_simdlen",
+    "body": [
+      "simdlen(${1:8})$0"
+    ],
+    "description": "simdlen(n) clause: preferred vector length"
+  },
+  "clause aligned": {
+    "prefix": "omp_aligned",
+    "body": [
+      "aligned(${1:a}:${2:64})$0"
+    ],
+    "description": "aligned(var:bytes) clause: the pointer is aligned to that many bytes"
+  },
+  "clause grainsize": {
+    "prefix": "omp_grainsize",
+    "body": [
+      "${1|grainsize,num_tasks|}(${2:64})$0"
+    ],
+    "description": "grainsize(n) / num_tasks(n) clause for taskloop"
+  },
+  "clause num_teams": {
+    "prefix": "omp_num_teams",
+    "body": [
+      "num_teams(${1:4})$0"
+    ],
+    "description": "num_teams(n) clause"
+  },
+  "clause thread_limit": {
+    "prefix": "omp_thread_limit",
+    "body": [
+      "thread_limit(${1:256})$0"
+    ],
+    "description": "thread_limit(n) clause: at most n threads per team"
+  },
+  "clause ordered": {
+    "prefix": "omp_ordered_clause",
+    "body": [
+      "ordered$0"
+    ],
+    "description": "ordered clause on a loop, needed for #pragma omp ordered inside it"
+  },
+  "clause map": {
+    "prefix": "omp_map",
+    "body": [
+      "map(${1|to,from,tofrom,alloc|}:${2:a}[0:${3:n}])$0"
+    ],
+    "description": "map(type:array[start:length]) clause"
+  },
+  "omp lock": {
+    "prefix": "omp_lock",
+    "body": [
+      "omp_lock_t ${1:lock};",
+      "omp_init_lock(&$1);",
+      "omp_set_lock(&$1);",
+      "$0",
+      "omp_unset_lock(&$1);",
+      "omp_destroy_lock(&$1);"
+    ],
+    "description": "omp_lock_t with init, set, unset and destroy"
+  },
+  "omp num threads get": {
+    "prefix": "omp_get_num_threads",
+    "body": [
+      "int ${1:nthreads} = omp_get_num_threads();$0"
+    ],
+    "description": "omp_get_num_threads(): number of threads in the current team"
+  },
+  "omp num threads set": {
+    "prefix": "omp_set_num_threads",
+    "body": [
+      "omp_set_num_threads(${1:4});$0"
+    ],
+    "description": "omp_set_num_threads(n): thread count for later parallel regions"
+  },
+  "omp max threads": {
+    "prefix": "omp_get_max_threads",
+    "body": [
+      "int ${1:nmax} = omp_get_max_threads();$0"
+    ],
+    "description": "omp_get_max_threads(): threads a parallel region would get"
   }
 }
