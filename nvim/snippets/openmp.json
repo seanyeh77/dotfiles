@@ -1,0 +1,219 @@
+{
+  "omp parallel": {
+    "prefix": "omp_parallel",
+    "body": [
+      "#pragma omp parallel",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "#pragma omp parallel: a team of threads runs the block"
+  },
+  "omp parallel for": {
+    "prefix": "omp_parallel_for",
+    "body": [
+      "#pragma omp parallel for$0"
+    ],
+    "description": "#pragma omp parallel for: split the next loop across threads (add clauses with omp_schedule, omp_reduction, ...)"
+  },
+  "omp parallel for reduction": {
+    "prefix": "omp_parallel_for_reduction",
+    "body": [
+      "#pragma omp parallel for reduction(${1|+,*,-,max,min,&,\\|,^,&&|}:${2:sum})$0"
+    ],
+    "description": "#pragma omp parallel for reduction(op:var): combine each thread's var at the end"
+  },
+  "omp parallel for collapse": {
+    "prefix": "omp_parallel_for_collapse",
+    "body": [
+      "#pragma omp parallel for collapse(${1:2})$0"
+    ],
+    "description": "#pragma omp parallel for collapse(n): parallelize n nested loops as one"
+  },
+  "omp parallel for simd": {
+    "prefix": "omp_parallel_for_simd",
+    "body": [
+      "#pragma omp parallel for simd$0"
+    ],
+    "description": "#pragma omp parallel for simd: threads and vector instructions"
+  },
+  "omp for": {
+    "prefix": "omp_for",
+    "body": [
+      "#pragma omp for$0"
+    ],
+    "description": "#pragma omp for: split a loop inside an existing parallel region"
+  },
+  "omp simd": {
+    "prefix": "omp_simd",
+    "body": [
+      "#pragma omp simd$0"
+    ],
+    "description": "#pragma omp simd: vectorize the next loop"
+  },
+  "omp critical": {
+    "prefix": "omp_critical",
+    "body": [
+      "#pragma omp critical",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "#pragma omp critical: one thread at a time in the block"
+  },
+  "omp atomic": {
+    "prefix": "omp_atomic",
+    "body": [
+      "#pragma omp atomic ${1|update,read,write,capture|}$0"
+    ],
+    "description": "#pragma omp atomic: one memory update done atomically"
+  },
+  "omp barrier": {
+    "prefix": "omp_barrier",
+    "body": [
+      "#pragma omp barrier$0"
+    ],
+    "description": "#pragma omp barrier: wait for all threads of the team"
+  },
+  "omp single": {
+    "prefix": "omp_single",
+    "body": [
+      "#pragma omp single",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "#pragma omp single: only one thread runs the block"
+  },
+  "omp master / masked": {
+    "prefix": "omp_masked",
+    "body": [
+      "#pragma omp ${1|masked,master|}",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "#pragma omp masked (master before OpenMP 5.1): only thread 0 runs the block"
+  },
+  "omp sections": {
+    "prefix": "omp_sections",
+    "body": [
+      "#pragma omp parallel sections",
+      "{",
+      "\t#pragma omp section",
+      "\t{",
+      "\t\t$1",
+      "\t}",
+      "\t#pragma omp section",
+      "\t{",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "#pragma omp parallel sections: different blocks on different threads"
+  },
+  "omp task": {
+    "prefix": "omp_task",
+    "body": [
+      "#pragma omp task firstprivate(${1:x})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "#pragma omp task: a unit of work any thread can pick up"
+  },
+  "omp taskwait": {
+    "prefix": "omp_taskwait",
+    "body": [
+      "#pragma omp taskwait$0"
+    ],
+    "description": "#pragma omp taskwait: wait for the child tasks"
+  },
+  "omp taskloop": {
+    "prefix": "omp_taskloop",
+    "body": [
+      "#pragma omp taskloop grainsize(${1:64})$0"
+    ],
+    "description": "#pragma omp taskloop: split a loop into tasks"
+  },
+  "omp target": {
+    "prefix": "omp_target_teams",
+    "body": [
+      "#pragma omp target teams distribute parallel for map(${1|to,from,tofrom|}:${2:a}[0:${3:n}])$0"
+    ],
+    "description": "#pragma omp target teams distribute parallel for: offload a loop to the GPU"
+  },
+  "clause schedule": {
+    "prefix": "omp_schedule",
+    "body": [
+      "schedule(${1|static,dynamic,guided,auto,runtime|})$0"
+    ],
+    "description": "schedule(kind) clause; add , chunk by hand"
+  },
+  "clause reduction": {
+    "prefix": "omp_reduction",
+    "body": [
+      "reduction(${1|+,*,-,max,min,&,\\|,^,&&|}:${2:sum})$0"
+    ],
+    "description": "reduction(op:var) clause"
+  },
+  "clause private": {
+    "prefix": "omp_private",
+    "body": [
+      "${1|private,firstprivate,lastprivate,shared|}(${2:x})$0"
+    ],
+    "description": "private / firstprivate / lastprivate / shared(vars) clause"
+  },
+  "clause default": {
+    "prefix": "omp_default",
+    "body": [
+      "default(${1|none,shared|})$0"
+    ],
+    "description": "default(none): every variable must be listed (catches mistakes)"
+  },
+  "clause num_threads": {
+    "prefix": "omp_num_threads",
+    "body": [
+      "num_threads(${1:4})$0"
+    ],
+    "description": "num_threads(n) clause"
+  },
+  "clause collapse": {
+    "prefix": "omp_collapse",
+    "body": [
+      "collapse(${1:2})$0"
+    ],
+    "description": "collapse(n) clause"
+  },
+  "clause nowait": {
+    "prefix": "omp_nowait",
+    "body": [
+      "nowait$0"
+    ],
+    "description": "nowait: no barrier at the end of the construct"
+  },
+  "omp include": {
+    "prefix": "omp_include",
+    "body": [
+      "#include <omp.h>$0"
+    ],
+    "description": "#include <omp.h>"
+  },
+  "omp thread id": {
+    "prefix": "omp_thread",
+    "body": [
+      "int ${1:tid} = omp_get_thread_num();",
+      "int ${2:nthreads} = omp_get_num_threads();$0"
+    ],
+    "description": "omp_get_thread_num() and omp_get_num_threads()"
+  },
+  "omp timer": {
+    "prefix": "omp_time",
+    "body": [
+      "double ${1:t0} = omp_get_wtime();",
+      "$0",
+      "printf(\"%.3f s\\n\", omp_get_wtime() - ${1:t0});"
+    ],
+    "description": "time a section with omp_get_wtime()"
+  }
+}

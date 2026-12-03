@@ -1,0 +1,9 @@
+{
+  "name": "dotfiles-snippets",
+  "description": "Snippets of this dotfiles setup, read by blink.cmp (type the prefix, e.g. omp)",
+  "contributes": {
+    "snippets": [
+      { "language": ["c", "cpp", "cuda"], "path": "./openmp.json" }
+    ]
+  }
+}
