@@ -29,13 +29,31 @@ return {
       opts.terminal = vim.tbl_deep_extend("force", opts.terminal or {}, {
         provider = "external",
         provider_opts = {
+          -- - The pane gets nvim's PATH: tmux starts it with the tmux server's environment, and a
+          --   server started before `claude` was installed has no ~/.local/bin in PATH.
+          -- - If Claude exits with an error, the pane stays open showing it instead of vanishing.
+          -- - Works with old tmux too (split-window -e needs 3.0, -l 40% needs 3.1, -p is gone in
+          --   3.4): the variables go in front of the command with env(1), and the size flag
+          --   depends on the version.
+          -- - tmux runs here and now, so a failure (a pane too small to split) is shown instead of
+          --   nothing happening; the plugin then only gets a no-op command to start.
           external_terminal_cmd = function(cmd, env)
-            local args = { "tmux", "split-window", "-h", "-l", "40%", "-c", vim.fn.getcwd() }
-            for k, v in pairs(env or {}) do
-              vim.list_extend(args, { "-e", k .. "=" .. tostring(v) })
+            local maj, min = vim.fn.system({ "tmux", "-V" }):match("(%d+)%.(%d+)")
+            local new = not maj or tonumber(maj) > 3 or (tonumber(maj) == 3 and tonumber(min) >= 1)
+            env = vim.tbl_extend("force", { PATH = vim.env.PATH }, env or {})
+            local prefix = { "env" }
+            for k, v in pairs(env) do
+              table.insert(prefix, vim.fn.shellescape(k .. "=" .. tostring(v)))
             end
-            table.insert(args, cmd)
-            return args
+            local run = table.concat(prefix, " ") .. " " .. cmd
+              .. ' || { s=$?; echo; echo "Claude exited with status $s (press Enter to close)"; read -r _; }'
+            local args = { "tmux", "split-window", "-h", new and "-l" or "-p", new and "40%" or "40",
+              "-c", vim.fn.getcwd(), run }
+            local out = vim.fn.system(args)
+            if vim.v.shell_error ~= 0 then
+              vim.notify("Could not open Claude in a tmux pane: " .. vim.trim(out), vim.log.levels.ERROR)
+            end
+            return { "true" }
           end,
         },
       })
