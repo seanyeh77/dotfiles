@@ -98,7 +98,7 @@ With Claude Code installed, Claude sees the file and selection you have open in 
 
 For C/C++, clangd needs a `compile_commands.json` in the project root. Generate it with `cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON` or `bear -- make`.
 
-OpenMP in C/C++: type `omp` for snippets, e.g. `omp_parallel_for`, `omp_parallel_for_reduction`, `omp_critical`, `omp_task`, `omp_target_data`, `omp_declare_target`, `omp_lock`, and inside a pragma line the clauses `omp_schedule`, `omp_reduction`, `omp_private`, `omp_collapse`, `omp_depend`, `omp_map` (Tab moves to the next field; a field with choices lists them). They live in `nvim/snippets/openmp.json`. For clangd to understand the pragmas and `omp.h`, compile with `-fopenmp` (in `compile_commands.json`, or a `compile_flags.txt` holding `-fopenmp`).
+OpenMP in C/C++: type `omp` for snippets, e.g. `omp_parallel_for`, `omp_parallel_for_reduction`, `omp_critical`, `omp_task`, `omp_target_data`, `omp_declare_target`, `omp_lock`, and inside a pragma line the clauses `omp_schedule`, `omp_reduction`, `omp_private`, `omp_collapse`, `omp_depend`, `omp_map` (Tab moves to the next field; a field with choices lists them). On a line already started as `#pragma omp`, only these snippets are offered, and picking a directive replaces the typed `#pragma omp` instead of adding a second one. They live in `nvim/snippets/openmp.json`. For clangd to understand the pragmas and `omp.h`, compile with `-fopenmp` (in `compile_commands.json`, or a `compile_flags.txt` holding `-fopenmp`).
 
 ## tmux
 
