@@ -133,4 +133,38 @@ return {
       end
     end,
   },
+
+  -- OpenMP snippets (nvim/snippets/openmp.json) on a line already started as `#pragma omp ...`:
+  -- only those snippets are offered there, and a directive snippet replaces what was typed instead of
+  -- adding a second `#pragma omp`.
+  {
+    "saghen/blink.cmp",
+    optional = true,
+    opts = function(_, opts)
+      opts.sources = opts.sources or {}
+      opts.sources.providers = opts.sources.providers or {}
+      local p = opts.sources.providers.snippets or {}
+      opts.sources.providers.snippets = p
+      local prev = p.transform_items
+      p.transform_items = function(ctx, items)
+        items = prev and prev(ctx, items) or items
+        local before = ctx.line:sub(1, ctx.cursor[2])
+        local hash = before:match("^%s*()#%s*pragma%s+omp%f[^%w_]")
+        if not hash then
+          return items
+        end
+        local keep = {}
+        for _, item in ipairs(items) do
+          if (item.label or ""):match("^omp_") then -- other snippets (switch, for, ...) make no sense here
+            local edit = item.textEdit
+            if edit and edit.range and (edit.newText or ""):match("^#pragma omp") then
+              edit.range.start.character = hash - 1
+            end
+            keep[#keep + 1] = item
+          end
+        end
+        return keep
+      end
+    end,
+  },
 }
