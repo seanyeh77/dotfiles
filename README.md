@@ -90,7 +90,7 @@ The leader key is `Space`. Press it and wait to see every binding.
 | `Space gg` | lazygit: stage, commit, push, browse history |
 | `:qa` | Quit |
 
-Saving a Python file also applies Ruff's safe fixes (unused imports, outdated syntax), then formats it; `Space uf` turns formatting on save off for the buffer.
+Saving a Python file also applies Ruff's safe fixes (unused imports, outdated syntax), then formats it; `Space uf` turns formatting on save off for the buffer. nginx config files (`nginx.conf`, files under `/etc/nginx/`) are formatted with nginxfmt (4-space indent), also on save.
 
 Supported languages are Python, C/C++, TypeScript, Rust, Go, Bash, Lua, JSON, YAML, TOML, Docker, Markdown and CMake. To add one, run `:LazyExtras`, or add an import line to `nvim/lua/config/lazy.lua`.
 

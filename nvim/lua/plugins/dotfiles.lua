@@ -22,7 +22,13 @@ return {
   -- `ruff check --fix --unsafe-fixes .`. Space u f turns formatting on save off for the buffer.
   {
     "stevearc/conform.nvim",
-    opts = { formatters_by_ft = { python = { "ruff_fix", "ruff_format" } } },
+    opts = {
+      formatters_by_ft = {
+        python = { "ruff_fix", "ruff_format" },
+        -- nginx config (nginx.conf, /etc/nginx/...): nginxfmt, installed by Mason
+        nginx = { "nginxfmt" },
+      },
+    },
   },
 
   -- Language servers
@@ -105,6 +111,8 @@ return {
       end, opts.ensure_installed)
       -- Servers Claude Code's language-server plugins look for on PATH (shell/env.sh adds Mason's bin)
       vim.list_extend(opts.ensure_installed, { "typescript-language-server" })
+      -- nginx formatter (nginxfmt, see conform above)
+      table.insert(opts.ensure_installed, "nginx-config-formatter")
       if not is_musl then
         table.insert(opts.ensure_installed, "rust-analyzer")
       end
@@ -119,12 +127,12 @@ return {
     end,
   },
 
-  -- Treesitter: gitcommit on top of LazyVim's parsers (bash and diff are already there) and the extras
+  -- Treesitter: gitcommit and nginx on top of LazyVim's parsers (bash and diff are already there) and the extras
   {
     "nvim-treesitter/nvim-treesitter",
     opts = function(_, opts)
       opts.ensure_installed = opts.ensure_installed or {}
-      vim.list_extend(opts.ensure_installed, { "gitcommit" })
+      vim.list_extend(opts.ensure_installed, { "gitcommit", "nginx" })
       _G.DOTFILES.ts_langs = vim.deepcopy(opts.ensure_installed)
       -- During `install.sh`, the installer compiles parsers itself and waits for them. Without this,
       -- LazyVim would also start background builds that get killed when headless nvim exits.
