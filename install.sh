@@ -380,6 +380,7 @@ fi
 # Presets: INSTALL_CLAUDE=1|0, CLAUDE_PLUGINS="a b", INSTALL_DOCKER=1|0, SETUP_TERMINAL=1|0,
 # INSTALL_FONT=1|0 (DOTFILES_FONT=1|0 too), SETUP_SSH=1|0 (tssh, trzsz, tsshd; `ssh` runs tssh),
 # CLAUDE_NTFY=1|0 (ntfy push when Claude is done / needs you; NTFY_URL, NTFY_TOPIC, NTFY_TOKEN),
+# CLAUDE_NTFY_SKIP_WAITING=1|0 (with ntfy: no push for a turn that only says Claude is waiting),
 # INSTALL_GH=1|0 (GitHub CLI, signed in at the end).
 # Without a terminal, unset ones take the defaults.
 # name|source|description; source is a marketplace (official, knowledge-work) or "skill"
@@ -457,10 +458,11 @@ case "${DOTFILES_FONT:-}" in 1|0) INSTALL_FONT="${INSTALL_FONT:-$DOTFILES_FONT}"
 ANSWERS="$STATE_DIR/answers"
 # ntfy was off by default until answers version 2: a 0 saved before that was not a choice, ask again
 ntfy_preset="${CLAUDE_NTFY+set}"
+skip_preset="${CLAUDE_NTFY_SKIP_WAITING+set}"
 SAVED_ANSWERS=0
 if [ "${DOTFILES_ASK:-0}" != 1 ] && [ -f "$ANSWERS" ]; then
   [ -z "${CLAUDE_PLUGINS+set}" ] && grep -q '^CLAUDE_PLUGINS=' "$ANSWERS" && PLUGINS_SAVED=1
-  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH CLAUDE_NTFY INSTALL_GH; do
+  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH CLAUDE_NTFY CLAUDE_NTFY_SKIP_WAITING INSTALL_GH; do
     v="$(sed -n "s/^$k=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$ANSWERS" | tail -1)"
     if [ -z "$(eval "echo \${$k+set}")" ] && grep -q "^$k=" "$ANSWERS"; then eval "$k=\"\$v\""; SAVED_ANSWERS=1; fi
   done
@@ -489,13 +491,17 @@ fi
 # and neither the checklist nor the topic questions come back for it
 if [ -z "${CLAUDE_NTFY:-}" ] && grep -qs '^NTFY_TOPIC=..*' "$STATE_DIR/ntfy"; then CLAUDE_NTFY=1; fi
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${CLAUDE_NTFY:-}" ] && OPEN=1
+# Added after ntfy itself: choices saved before it have no answer, so the checklist offers it
+# (preselected) on the next run, when ntfy is on
+[ "${INSTALL_CLAUDE:-1}" != 0 ] && [ "${CLAUDE_NTFY:-1}" != 0 ] && [ -z "${CLAUDE_NTFY_SKIP_WAITING:-}" ] && OPEN=1
 
 # The checklist, drawn on the terminal: ↑↓ (or j k) move, Space toggles, a / n all / none,
-# Enter continues, q quits. Rows: id | label | description | kind (main, sub, off)
+# Enter continues, q quits. Rows: id | label | description | kind (main, sub, sub2, off);
+# a sub2 row is an option of the sub row above it
 M_ID=(); M_LABEL=(); M_DESC=(); M_KIND=(); M_ON=()
 m_add() { M_ID+=("$1"); M_LABEL+=("$2"); M_DESC+=("$3"); M_KIND+=("$4"); M_ON+=("$5"); }
 m_draw() { # m_draw CURSOR
-  local i on mark lab desc w lw pre parent_on=1 h f
+  local i on mark lab desc w lw pre parent_on=1 sub_on=1 h f
   # header and footer cut to the window too: a wrapped line would break the redraw
   h="(Neovim, tmux, LSP servers and git tools always)"; h="${h:0:$((COLS > 27 ? COLS - 27 : 0))}"
   printf '  %sChoose what to install%s  %s%s%s%s[K\n%s[K\n' "$TB" "$TN" "$TD" "$h" "$TN" "$ESC" "$ESC" >/dev/tty
@@ -508,7 +514,10 @@ m_draw() { # m_draw CURSOR
     elif [ "$on" = 1 ]; then mark="$TG$S_ON$TN"; else mark="$TD$S_OFF$TN"; fi
     if [ "${M_KIND[$i]}" = sub ]; then
       [ "$parent_on" = 1 ] || { mark="$TD$S_OFF$TN"; st="$TD"; }
-      lab="    $lab"
+      lab="    $lab"; sub_on="$on"
+    elif [ "${M_KIND[$i]}" = sub2 ]; then
+      { [ "$parent_on" = 1 ] && [ "$sub_on" = 1 ]; } || { mark="$TD$S_OFF$TN"; st="$TD"; }
+      lab="      $lab"
     fi
     [ "$i" = "$1" ] && st="$st$TB"
     # label column: 33, narrower on a narrow screen; [x] is 3 columns without UTF-8
@@ -545,6 +554,12 @@ m_run() {
           j=$cur; while [ "$j" -gt 0 ]; do j=$((j - 1)); [ "${M_KIND[$j]}" = main ] && break; done
           if [ "${M_ON[$j]}" = 0 ]; then M_ON[$j]=1; M_ON[$cur]=1
           elif [ "${M_ON[$cur]}" = 1 ]; then M_ON[$cur]=0; else M_ON[$cur]=1; fi
+        elif [ "${M_KIND[$cur]}" = sub2 ]; then
+          # the same one level down: its sub row (i) and that row's parent (j)
+          i=$cur; while [ "$i" -gt 0 ]; do i=$((i - 1)); [ "${M_KIND[$i]}" = sub ] && break; done
+          j=$i; while [ "$j" -gt 0 ]; do j=$((j - 1)); [ "${M_KIND[$j]}" = main ] && break; done
+          if [ "${M_ON[$j]}" = 0 ] || [ "${M_ON[$i]}" = 0 ]; then M_ON[$j]=1; M_ON[$i]=1; M_ON[$cur]=1
+          elif [ "${M_ON[$cur]}" = 1 ]; then M_ON[$cur]=0; else M_ON[$cur]=1; fi
         elif [ "${M_KIND[$cur]}" != off ]; then
           if [ "${M_ON[$cur]}" = 1 ]; then M_ON[$cur]=0; else M_ON[$cur]=1; fi
         fi ;;
@@ -574,6 +589,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
     m_add "plugin:$nm" "$nm" "${e##*|}" sub "$on"
   done
   m_add ntfy "ntfy notifications" "push to your phone (ntfy app) when Claude is done or needs you" sub "${CLAUDE_NTFY:-1}"
+  m_add ntfy-skip "skip 'still waiting' turns" "don't push when Claude only says it's waiting on a job" sub2 "${CLAUDE_NTFY_SKIP_WAITING:-1}"
   if [ "$DOCKER_BLOCKED" = 1 ]; then m_add docker "Docker" "needs sudo, which you do not have here" off 0
   elif [ "$DOCKER_TODO" = install ] && [ "$PM" = brew ]; then m_add docker "Docker" "Docker Desktop" main "${INSTALL_DOCKER:-0}"
   elif [ "$DOCKER_TODO" = install ]; then m_add docker "Docker" "Engine + Compose, and you in the docker group (sudo)" main "${INSTALL_DOCKER:-0}"
@@ -591,6 +607,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   done
   CLAUDE_PLUGINS="${CLAUDE_PLUGINS# }"
   CLAUDE_NTFY="$(m_value ntfy)"
+  CLAUDE_NTFY_SKIP_WAITING="$(m_value ntfy-skip)"
   if [ -n "$DOCKER_TODO" ] && [ "$DOCKER_BLOCKED" = 0 ]; then INSTALL_DOCKER="$(m_value docker)"; fi
   [ -n "$TERM_OFFER" ] && SETUP_TERMINAL="$(m_value terminal)"
   [ "$FONT_OFFER" = 1 ] && INSTALL_FONT="$(m_value font)"
@@ -603,14 +620,14 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   sv_t=""; [ -n "$TERM_OFFER" ] && sv_t="${SETUP_TERMINAL:-1}"
   sv_f=""; [ "$FONT_OFFER" = 1 ] && sv_f="${INSTALL_FONT:-1}"
   mkdir -p "$STATE_DIR"
-  printf 'ANSWERS_VERSION=2\nINSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nCLAUDE_NTFY=%s\nINSTALL_GH=%s\n' \
+  printf 'ANSWERS_VERSION=2\nINSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nCLAUDE_NTFY=%s\nCLAUDE_NTFY_SKIP_WAITING=%s\nINSTALL_GH=%s\n' \
     "$INSTALL_CLAUDE" "$CLAUDE_PLUGINS" "$ALL_PLUGINS" "$sv_d" "$sv_t" "$sv_f" \
-    "${SETUP_SSH:-1}" "${CLAUDE_NTFY:-1}" "${INSTALL_GH:-1}" > "$ANSWERS"
+    "${SETUP_SSH:-1}" "${CLAUDE_NTFY:-1}" "${CLAUDE_NTFY_SKIP_WAITING:-1}" "${INSTALL_GH:-1}" > "$ANSWERS"
 fi
 # Defaults for anything still unset (no terminal: CI, cron)
 INSTALL_CLAUDE="${INSTALL_CLAUDE:-0}"; INSTALL_DOCKER="${INSTALL_DOCKER:-0}"
 SETUP_TERMINAL="${SETUP_TERMINAL:-1}"; INSTALL_FONT="${INSTALL_FONT:-1}"; SETUP_SSH="${SETUP_SSH:-1}"
-INSTALL_GH="${INSTALL_GH:-1}"
+INSTALL_GH="${INSTALL_GH:-1}"; CLAUDE_NTFY_SKIP_WAITING="${CLAUDE_NTFY_SKIP_WAITING:-1}"
 if [ "$INSTALL_CLAUDE" = 1 ]; then CLAUDE_PLUGINS="${CLAUDE_PLUGINS-$ALL_PLUGINS}"; else CLAUDE_PLUGINS=""; fi
 # Without a terminal (nothing was asked): on when a topic is known, from NTFY_TOPIC or an earlier setup
 if [ -z "${CLAUDE_NTFY:-}" ]; then
@@ -663,6 +680,16 @@ if [ "$CLAUDE_NTFY" = 1 ] && ! grep -qs '^NTFY_TOPIC=..*' "$NTFY_CONF"; then
   else
     warn "ntfy notifications: no topic (run again in a terminal, or set NTFY_TOPIC), so they stay off"
     CLAUDE_NTFY=0
+  fi
+fi
+# NTFY_SKIP_WAITING goes in the same file. Only that line is written (the server, topic and token
+# stay as they are), and only when it is missing or was chosen in this run (the checklist, or a
+# preset): a value edited in the file by hand is kept otherwise.
+if [ "$CLAUDE_NTFY" = 1 ] && [ -f "$NTFY_CONF" ] && ! grep -qsx "NTFY_SKIP_WAITING=$CLAUDE_NTFY_SKIP_WAITING" "$NTFY_CONF"; then
+  if [ "${ASKED:-0}" = 1 ] || [ -n "$skip_preset" ] || ! grep -qs '^NTFY_SKIP_WAITING=' "$NTFY_CONF"; then
+    ( umask 077
+      { grep -v '^NTFY_SKIP_WAITING=' "$NTFY_CONF" || true; printf 'NTFY_SKIP_WAITING=%s\n' "$CLAUDE_NTFY_SKIP_WAITING"; } > "$NTFY_CONF.tmp" \
+        && mv -f "$NTFY_CONF.tmp" "$NTFY_CONF" )
   fi
 fi
 CLAUDE_PLUGINS="$(echo ${CLAUDE_PLUGINS:-})" # normalize spaces

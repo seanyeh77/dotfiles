@@ -7,6 +7,8 @@
 //   NTFY_URL          server, default https://ntfy.sh
 //   NTFY_TOPIC        topic (anyone who knows it can read it: make it hard to guess)
 //   NTFY_TOKEN        access token, for a server that needs one (optional)
+//   NTFY_SKIP_WAITING 1 (default): no push for a turn that only says Claude is waiting on a job;
+//                     0: push every finished turn
 //
 // It never holds Claude up: the message is sent by a detached curl, and any error is ignored.
 const fs = require("fs");
@@ -56,6 +58,13 @@ function lastText(file) {
   return "";
 }
 
+// A short last message that only says Claude is waiting (on a background job, CI, other agents):
+// nothing to read yet, and a long job would send one of these after another. A message that asks
+// something is always sent.
+const WAITING = /\b(waiting|still (running|waiting)|in progress|in the background|background (watcher|agents?|jobs?)|will notify me)\b|等(它|待|候)|還在跑|背景執行|執行中/i;
+const ASKING = /[?？]|should I|要不要|可以嗎|好嗎/i;
+const onlyWaiting = (text) => text.length < 300 && WAITING.test(text) && !ASKING.test(text);
+
 const ev = input.hook_event_name;
 const home = os.homedir();
 let dir = input.cwd || process.cwd();
@@ -70,6 +79,7 @@ if (ev === "Notification") {
   // Every finished turn (stop_hook_active: Claude is already continuing because of a Stop hook)
   if (input.stop_hook_active) process.exit(0);
   let text = input.last_assistant_message || lastText(input.transcript_path) || "Finished";
+  if (get("NTFY_SKIP_WAITING", "1") !== "0" && onlyWaiting(text)) process.exit(0);
   if (text.length > 400) text = text.slice(0, 400) + "…";
   msg = { title: `Claude is done · ${where}`, message: text, priority: 3, tags: ["white_check_mark"] };
 } else {

@@ -43,7 +43,7 @@ Pick it and its plugins in the checklist (all on by default).
 - A plugin added to this list later is offered, preselected, the next time you run the installer
 - Language-server plugins for the languages nvim supports
 - Phone notifications are on: the Claude app on your phone gets a push when Claude is done and when it waits for you (a permission or a question). They arrive while the session has Remote Control on (`/remote-control`); turn either off in `/config` (*Push when Claude decides*, *Push when actions required*), later runs keep your choice.
-- **ntfy** (on by default in the checklist): Claude pushes to an [ntfy](https://ntfy.sh) topic every time it is done (with its last message) and when it needs you (a permission or a question). Works without Remote Control, from any machine. The first run asks for the server (default `https://ntfy.sh`, or your own), a topic (a random one is suggested: on a public server the topic is the password) and an optional token, and sends a test message (answer `none` for the topic to turn notifications off). They are kept only on that machine, in `~/.config/dotfiles/ntfy`; edit it to change them. Subscribe to the topic in the ntfy app.
+- **ntfy** (on by default in the checklist): Claude pushes to an [ntfy](https://ntfy.sh) topic every time it is done (with its last message) and when it needs you (a permission or a question). Works without Remote Control, from any machine. The first run asks for the server (default `https://ntfy.sh`, or your own), a topic (a random one is suggested: on a public server the topic is the password) and an optional token, and sends a test message (answer `none` for the topic to turn notifications off). They are kept only on that machine, in `~/.config/dotfiles/ntfy`; edit it to change them. Subscribe to the topic in the ntfy app. A turn that only says Claude is waiting (on a background job, CI, other agents) is not pushed, so a long job does not send one "Still waiting" after another; a question always is. Untick *skip 'still waiting' turns* in the checklist, or set `NTFY_SKIP_WAITING=0` in that file, to get every turn.
 - Claude is never added as a co-author: Claude Code is set not to add `Co-Authored-By` or session links, and a global git `commit-msg` hook removes those lines from any commit (each repository's own hooks still run). Not in repositories that set their own `core.hooksPath` (e.g. husky): there git uses only theirs. It is not added at all when your global git config already sets another `core.hooksPath` (the installer warns).
 - At the end the installer lists the MCP servers that still need a sign-in (run `/mcp` in Claude).
 
@@ -54,7 +54,7 @@ Set them before `bash`, e.g. `curl -fsSL seanyeh77.github.io/dotfiles | DOTFILES
 | Variable | Effect |
 | --- | --- |
 | `DOTFILES_ASK=1` | Show the checklist again |
-| `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `CLAUDE_NTFY`, `INSTALL_GH` | Preset the choices (`1` or `0`) |
+| `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `CLAUDE_NTFY`, `CLAUDE_NTFY_SKIP_WAITING`, `INSTALL_GH` | Preset the choices (`1` or `0`) |
 | `NTFY_URL`, `NTFY_TOPIC`, `NTFY_TOKEN` | ntfy settings without being asked (e.g. `NTFY_TOPIC=... CLAUDE_NTFY=1`) |
 | `ASSUME_YES=1` | Do not ask before installing |
 | `DOTFILES_PLAIN=1` | No spinner: every command's output on screen |
