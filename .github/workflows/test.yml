@@ -47,6 +47,10 @@ jobs:
       - name: verify tmux
         run: bash ci/verify-tmux.sh 2>&1 | tee "$RUNNER_TEMP/verify-tmux.log"
         shell: bash -o pipefail {0}
+      # The hook from the checkout, with a fake curl: no Claude Code and no network needed
+      - name: verify ntfy hook
+        run: bash ci/verify-ntfy.sh 2>&1 | tee "$RUNNER_TEMP/verify-ntfy.log"
+        shell: bash -o pipefail {0}
       # People also paste the command into zsh (macOS default) or sh: the script must hand over to bash
       - name: started from zsh or sh, the installer hands over to bash
         if: runner.os == 'macOS'
