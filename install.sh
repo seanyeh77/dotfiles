@@ -594,14 +594,12 @@ pkg_version() { # pkg_version PACKAGE: version the package manager would install
   case "$PM" in
     brew)    # from one `brew info` call for all missing formulae (BREW_INFO, below)
              v="$(printf '%s\n' "$BREW_INFO" | awk -v p="==> $1: stable" 'index($0, p) == 1 {sub(/,.*/, "", $4); print $4}')" ;;
-    apt-get) v="$(apt-cache policy "$1" 2>/dev/null || true)"
-             v="$(printf '%s\n' "$v" | awk '/Candidate:/ {print $2}')" ;;
+    apt-get) v="$(apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)" ;;
     dnf)     v="$(dnf -q --assumeno repoquery --latest-limit 1 --qf '%{version}-%{release}\n' "$1" </dev/null 2>/dev/null || true)"
              v="$(printf '%s\n' "$v" | grep -E '^[0-9][^ ]*$' | tail -1 || true)" ;;
-    yum)     v="$(yum -q --assumeno list available "$1" </dev/null 2>/dev/null || true)"
-             v="$(printf '%s\n' "$v" | awk 'NF >= 2 && $2 ~ /^[0-9]/ {x = $2} END {print x}')" ;;
-    pacman)  v="$(pacman -Si "$1" 2>/dev/null || true)"; v="$(printf '%s\n' "$v" | awk -F': *' '/^Version/ {print $2}')" ;;
-    zypper)  v="$(zypper -q --non-interactive info "$1" </dev/null 2>/dev/null || true)"; v="$(printf '%s\n' "$v" | awk -F': *' '/^Version/ {print $2}')" ;;
+    yum)     v="$(yum -q --assumeno list available "$1" </dev/null 2>/dev/null | awk 'NF >= 2 && $2 ~ /^[0-9]/ {x = $2} END {print x}' || true)" ;;
+    pacman)  v="$(pacman -Si "$1" 2>/dev/null | awk -F': *' '/^Version/ {print $2}' || true)" ;;
+    zypper)  v="$(zypper -q --non-interactive info "$1" </dev/null 2>/dev/null | awk -F': *' '/^Version/ {print $2}' || true)" ;;
   esac
   [ "$v" = "(none)" ] && v=""
   printf '%s' "${v%%$'\n'*}"
@@ -758,12 +756,7 @@ case "$GLIBC_VER" in 2.[0-9]*) [ "$gm" -lt 34 ] 2>/dev/null && NVIM_REPO=neovim/
 [ "$USE_GHOSTTY" = 1 ] && [ -d /Applications/Ghostty.app ] && lookup ghostty_app "Ghostty" lk_appcast https://release.files.ghostty.org/appcast.xml
 [ "$USE_ITERM" = 1 ] && [ -d /Applications/iTerm.app ] && lookup iterm_app "iTerm2" lk_appcast https://iterm2.com/appcasts/final_modern.xml
 [ "$USE_PM" = 0 ] && lookup node "Node.js LTS" lk_node
-if [ "$USE_PM" = 0 ]; then
-  lookup ts "tree-sitter CLI" gh_latest tree-sitter/tree-sitter
-  lookup lazygit "lazygit" gh_latest jesseduffield/lazygit
-  [ "$INSTALL_GH" = 1 ] && lookup gh "GitHub CLI" gh_latest cli/cli
-  lookup fzf "fzf" gh_latest junegunn/fzf
-fi
+[ "$USE_PM" = 0 ] && lookup ts "tree-sitter CLI" gh_latest tree-sitter/tree-sitter
 lookup uv "uv" gh_latest astral-sh/uv
 if [ -z "${PYTHON_VERSION:-}" ] && has uv; then lookup python "Python" lk_python; fi
 lk_tailscale() { # the version of Tailscale's static build for this machine
@@ -776,11 +769,6 @@ lk_dotfiles() { # the commit this install would use
   elif has git; then timeout_cmd 30 git ls-remote "$DOTFILES_REPO" HEAD 2>/dev/null | awk '{print $1}'; fi
 }
 lookup dotfiles "dotfiles" lk_dotfiles
-if [ "$PM" != brew ] && [ "$SETUP_SSH" = 1 ]; then
-  lookup tz_trzsz "trzsz" gh_latest trzsz/trzsz-go
-  lookup tz_tssh "tssh" gh_latest trzsz/trzsz-ssh
-  lookup tz_tsshd "tsshd" gh_latest trzsz/tsshd
-fi
 lk_pi() { # latest version of pi on npm
   fetch_quiet "https://registry.npmjs.org/@mariozechner%2Fpi-coding-agent/latest" | grep -o '"version": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
 }
@@ -789,6 +777,25 @@ lk_pi() { # latest version of pi on npm
 if [ "$INSTALL_CLAUDE" = 1 ]; then
   lookup claude "Claude Code" lk_claude
   has claude && lookup claude_plugins "Claude plugins" timeout_cmd 60 claude plugin list
+fi
+# Single binaries from GitHub releases into ~/.local/bin (Linux; macOS takes them from Homebrew).
+# name|label|repo|asset|folder in the archive|files (the last one is checked)|when|note
+# In asset and folder: @V the version, @X x86_64 / aarch64, @Y x86_64 / arm64, @A amd64 / arm64
+REL_TOOLS=(
+  "lazygit|lazygit|jesseduffield/lazygit|lazygit_@V_Linux_@Y.tar.gz||lazygit||"
+  "gh|GitHub CLI (gh)|cli/cli|gh_@V_linux_@A.tar.gz|gh_@V_linux_@A/bin|gh|INSTALL_GH|"
+  "fzf|fzf|junegunn/fzf|fzf-@V-linux_@A.tar.gz||fzf||Ctrl-R, Ctrl-T, Alt-C in the shell"
+  "trzsz|trzsz|trzsz/trzsz-go|trzsz_@V_linux_@X.tar.gz|trzsz_@V_linux_@X|trz tsz trzsz|SETUP_SSH|tsz / trz: download / upload over ssh"
+  "tssh|tssh|trzsz/trzsz-ssh|tssh_@V_linux_@X.tar.gz|tssh_@V_linux_@X|tssh|SETUP_SSH|ssh with file transfer, host menu"
+  "tsshd|tsshd|trzsz/tsshd|tsshd_@V_linux_@X.tar.gz|tsshd_@V_linux_@X|tsshd|SETUP_SSH|server side of tssh --udp: sessions survive sleep"
+)
+REL_ON=() # the indexes of the tools wanted here
+if [ "$USE_PM" = 0 ]; then
+  for i in "${!REL_TOOLS[@]}"; do
+    IFS='|' read -r nm _ repo _ _ _ when _ <<< "${REL_TOOLS[$i]}"
+    [ -z "$when" ] || [ "${!when}" = 1 ] || continue
+    REL_ON+=("$i"); lookup "rel_$nm" "$nm" gh_latest "$repo"
+  done
 fi
 lookup_wait() {
   local i n=${#L_PIDS[@]} start=$SECONDS shown="" pending
@@ -818,38 +825,24 @@ need() { # need VAR CURRENT LATEST: VAR_CUR, VAR_LATEST, NEED_VAR=1 when missing
   printf -v "${1}_CUR" '%s' "$2"; printf -v "${1}_LATEST" '%s' "$3"
   if outdated "$2" "$3"; then printf -v "NEED_$1" 1; else printf -v "NEED_$1" 0; fi
 }
-bin_ver() { # bin_ver NAME SED: "v" + the version that SED finds in `NAME --version`, empty if none
-  local v=""; [ -x "$LOCAL_BIN/$1" ] && v="$("$LOCAL_BIN/$1" --version 2>/dev/null | sed -n "$2" | head -n 1 || true)"
-  printf '%s' "${v:+v$v}"
-}
-for v in NVIM NODE TS LG GH FZF; do need "$v" "" ""; printf -v "NEED_$v" 0; done
+for v in NVIM NODE TS; do need "$v" "" ""; printf -v "NEED_$v" 0; done
 if [ "$USE_PM" = 0 ]; then
   v="$(first_line "$("$LOCAL_OPT/nvim/bin/nvim" --version 2>/dev/null || true)")"; l="$(lookup_result nvim)"
   case "$l" in v[0-9]*) ;; *) l="" ;; esac
   need NVIM "${v#NVIM }" "$l"
   need NODE "$("$LOCAL_OPT/node/bin/node" -v 2>/dev/null || true)" "$(lookup_result node)"
-  v=""; ts_works "$LOCAL_BIN/tree-sitter" && v="$(bin_ver tree-sitter 's/^tree-sitter \([^ ]*\).*/\1/p')"
+  v=""; ts_works "$LOCAL_BIN/tree-sitter" && v="v$("$LOCAL_BIN/tree-sitter" --version 2>/dev/null | awk '{print $2}')"
   need TS "$v" "$(lookup_result ts)"
-  need LG "$(bin_ver lazygit 's/.*, version=\([^,]*\),.*/\1/p')" "$(lookup_result lazygit)"
-  [ "$INSTALL_GH" = 0 ] || need GH "$(bin_ver gh '1s/^gh version \([^ ]*\).*/\1/p')" "$(lookup_result gh)"
-  need FZF "$(bin_ver fzf '1s/^\([^ ]*\).*/\1/p')" "$(lookup_result fzf)"
 fi
 UV_CUR=""; [ -x "$LOCAL_BIN/uv" ] && UV_CUR="$("$LOCAL_BIN/uv" --version 2>/dev/null | awk '{print $2}' || true)"
 UV_LATEST="$(lookup_result uv)"
 NEED_UV=0; outdated "$UV_CUR" "$UV_LATEST" && NEED_UV=1
-TZ_TOOLS=("trzsz|trzsz/trzsz-go|trzsz|trz tsz trzsz" "tssh|trzsz/trzsz-ssh|tssh|tssh" "tsshd|trzsz/tsshd|tsshd|tsshd")
-TZ_CUR=(); TZ_LATEST=(); TZ_NEED=()
-for i in "${!TZ_TOOLS[@]}"; do
-  IFS='|' read -r nm _ _ bins <<< "${TZ_TOOLS[$i]}"
-  TZ_CUR[$i]=""; TZ_LATEST[$i]=""; TZ_NEED[$i]=0
-  [ "$PM" != brew ] && [ "$SETUP_SSH" = 1 ] || continue
-  b="${bins##* }"
-  if [ -x "$LOCAL_BIN/$b" ]; then
-    v="$("$LOCAL_BIN/$b" --version 2>&1 || true)"
-    TZ_CUR[$i]="$(printf '%s\n' "$v" | awk 'match($0, /[0-9]+\.[0-9]+\.[0-9]+/) {print "v" substr($0, RSTART, RLENGTH); exit}')"
-  fi
-  TZ_LATEST[$i]="$(lookup_result "tz_$nm")"
-  outdated "${TZ_CUR[$i]}" "${TZ_LATEST[$i]}" && TZ_NEED[$i]=1
+REL_CUR=(); REL_LATEST=(); REL_NEED=()
+for i in ${REL_ON[@]+"${REL_ON[@]}"}; do
+  IFS='|' read -r nm _ _ _ _ files _ _ <<< "${REL_TOOLS[$i]}"; b="$LOCAL_BIN/${files##* }"
+  REL_CUR[i]=""; [ -x "$b" ] && REL_CUR[i]="$("$b" --version 2>&1 | grep -o '[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*' | head -n 1 || true)"
+  REL_CUR[i]="${REL_CUR[i]:+v${REL_CUR[i]}}"; REL_LATEST[i]="$(lookup_result "rel_$nm")"
+  REL_NEED[i]=0; outdated "${REL_CUR[i]}" "${REL_LATEST[i]}" && REL_NEED[i]=1
 done
 SSH_CFG="$HOME/.ssh/config"
 NEED_SSHCFG=0
@@ -977,17 +970,9 @@ if [ "$NVIM_REPO" = neovim/neovim ]; then NVIM_WHERE="~/.local/opt/nvim"; else N
 [ "$NEED_NODE" = 1 ]     && user_plan "Node.js (LTS)" "$(change "$NODE_CUR" "$NODE_LATEST" "~/.local/opt/node")"
 [ "$NEED_TS" = 1 ]       && user_plan "tree-sitter CLI" "$(change "$TS_CUR" "$TS_LATEST" "~/.local/opt/tree-sitter-cli")"
 [ "$NEED_UV" = 1 ]       && user_plan "uv" "$(change "$UV_CUR" "$UV_LATEST" "~/.local/bin")"
-[ "$NEED_LG" = 1 ]       && user_plan "lazygit" "$(change "$LG_CUR" "$LG_LATEST" "~/.local/bin")"
-[ "$NEED_GH" = 1 ]       && user_plan "GitHub CLI (gh)" "$(change "$GH_CUR" "$GH_LATEST" "~/.local/bin")"
-[ "$NEED_FZF" = 1 ]      && user_plan "fzf" "$(change "$FZF_CUR" "$FZF_LATEST" "~/.local/bin (Ctrl-R, Ctrl-T, Alt-C in the shell)")"
-for i in "${!TZ_TOOLS[@]}"; do
-  [ "${TZ_NEED[$i]}" = 1 ] || continue
-  case "${TZ_TOOLS[$i]%%|*}" in
-    trzsz) w="tsz / trz: download / upload over ssh" ;;
-    tssh)  w="ssh with file transfer, host menu" ;;
-    tsshd) w="server side of tssh --udp: sessions survive sleep" ;;
-  esac
-  user_plan "${TZ_TOOLS[$i]%%|*}" "$(change "${TZ_CUR[$i]}" "${TZ_LATEST[$i]}" "~/.local/bin ($w)")"
+for i in ${REL_ON[@]+"${REL_ON[@]}"}; do
+  IFS='|' read -r _ label _ _ _ _ _ note <<< "${REL_TOOLS[$i]}"
+  [ "${REL_NEED[i]}" = 0 ] || user_plan "$label" "$(change "${REL_CUR[i]}" "${REL_LATEST[i]}" "~/.local/bin${note:+ ($note)}")"
 done
 [ "$NEED_SSHCFG" = 1 ] && user_plan "~/.ssh/config" "a Host * block at the end: TsshdPath ~/.local/bin/tsshd (for tssh --udp)"
 [ "$NEED_PY" = 1 ]       && user_plan "Python" "$(change "$PY_CUR" "$PY_LATEST" "with uv, python3 in ~/.local/bin")"
@@ -1219,6 +1204,12 @@ elif [ "$NEED_OS" = 1 ]; then
 fi
 
 # ---------- Docker (asked at the start) ----------
+sys_result() { # sys_result OK NAME LOG HOW VERSION-CMD...: record a system install, or show why it failed
+  local ok="$1" name="$2" log="$3" how="$4" v; shift 4; hash -r
+  if [ "$ok" = 1 ]; then
+    v="$("$@" 2>/dev/null | head -n 1 | grep -o '[0-9][0-9.]*[0-9]' | head -n 1 || true)"; sys_did "$name${v:+ $v}"
+  else tail -n 15 "$log" >&2 || true; failed "$name ($how)"; return 1; fi
+}
 if { [ "$NEED_DOCKER" = 1 ] || [ "$NEED_DOCKER_GROUP" = 1 ]; } && [ "$SUDO_OK" != 1 ]; then failed "Docker (needs sudo, which was not given)"; fi
 if [ "$NEED_DOCKER" = 1 ] && [ "$SUDO_OK" = 1 ]; then
   step "Installing Docker"
@@ -1245,19 +1236,12 @@ if [ "$NEED_DOCKER" = 1 ] && [ "$SUDO_OK" = 1 ]; then
     pacman) pm_add docker docker-compose docker-buildx > "$TMP/docker.log" 2>&1 && docker_ok=1 ;;
     zypper) pm_add docker docker-compose > "$TMP/docker.log" 2>&1 && docker_ok=1 ;;
   esac
-  hash -r
-  if [ "$docker_ok" = 1 ]; then
-    v="$(docker --version 2>/dev/null | sed 's/^Docker version //; s/,.*//' || true)"
-    sys_did "Docker${v:+ $v}"
+  if sys_result "$docker_ok" Docker "$TMP/docker.log" "$DOCKER_HOW" docker --version; then
     if [ "$OS" = Linux ]; then
       if [ -d /run/systemd/system ]; then sudo systemctl enable --now docker >/dev/null 2>&1 || warn "could not start Docker (systemctl status docker)"
       else DOCKER_NO_SERVICE=1; fi
     fi
-  else
-    tail -n 15 "$TMP/docker.log" >&2 || true
-    failed "Docker ($DOCKER_HOW)"
-    NEED_DOCKER_GROUP=0
-  fi
+  else NEED_DOCKER_GROUP=0; fi
 fi
 if [ "$NEED_DOCKER_GROUP" = 1 ] && [ "$SUDO_OK" = 1 ]; then
   me="$(id -un)"
@@ -1281,18 +1265,13 @@ if [ "$NEED_TSC" = 1 ] && [ "$SUDO_OK" = 1 ]; then
        fetch_once https://tailscale.com/install.sh "$TMP/tailscale-install.sh" \
          && sudo sh "$TMP/tailscale-install.sh" > "$TMP/tailscale.log" 2>&1 && tsc_ok=1 ;;
   esac
-  hash -r
-  if [ "$tsc_ok" = 1 ] && has tailscale; then
+  hash -r; has tailscale || tsc_ok=0
+  if sys_result "$tsc_ok" Tailscale "$TMP/tailscale.log" "$TSC_HOW" tailscale version; then
     TSC_CLI="$(command -v tailscale)"
-    v="$(tailscale version 2>/dev/null | head -n 1 || true)"
-    sys_did "Tailscale${v:+ $v}"
     if [ "$PM" = brew ]; then
       { [ "$BREW_SUDO_OFF" = 0 ] && on_screen sudo brew services start tailscale; } || TSC_NO_SERVICE=1
     elif [ -d /run/systemd/system ]; then sudo systemctl enable --now tailscaled >/dev/null 2>&1 || TSC_NO_SERVICE=1
     else TSC_NO_SERVICE=1; fi
-  else
-    tail -n 15 "$TMP/tailscale.log" >&2 || true
-    failed "Tailscale ($TSC_HOW)"
   fi
 fi
 if [ "$NPM_FIX" = 1 ]; then
@@ -1461,35 +1440,25 @@ job_node() {
     unpack_opt "https://nodejs.org/dist/$NODE_LATEST/node-$NODE_LATEST-linux-$NODE_ARCH.tar.xz" "$LOCAL_OPT/node"
     for b in node npm npx; do ln -sf "$LOCAL_OPT/node/bin/$b" "$LOCAL_BIN/$b"; done
     hash -r
-    if ! node_ok; then failed "Node.js"
-    elif [ -n "$NODE_CUR" ]; then did "Node.js $(node -v) (was $NODE_CUR)"
-    else did "Node.js $(node -v)"; fi
+    if node_ok; then did "Node.js $(node -v)${NODE_CUR:+ (was $NODE_CUR)}"; else failed "Node.js"; fi
   fi
 }
-job_ssh() {
-  # ---------- trzsz, tssh, tsshd (per user, Linux) ----------
-  case "$ARCH" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; esac
-  o=linux
-  for i in "${!TZ_TOOLS[@]}"; do
-    [ "${TZ_NEED[$i]}" = 1 ] || continue
-    IFS='|' read -r nm repo proj bins <<< "${TZ_TOOLS[$i]}"
-    ver="${TZ_LATEST[$i]}"; [ -n "$ver" ] || ver="$(gh_latest "$repo")" # the lookup may have failed
-    if [ -z "$ver" ]; then
-      step "Installing $nm"
-      failed "$nm (could not look up the latest release)"
-      continue
-    fi
-    step "Installing $nm $ver in ~/.local/bin"
-    d="${proj}_${ver#v}_${o}_$a"
-    b="${bins##* }"
-    if fetch_once "https://github.com/$repo/releases/download/$ver/$d.tar.gz" "$TMP/$proj.tgz" \
-       && tar -C "$TMP" -xzf "$TMP/$proj.tgz" && [ -x "$TMP/$d/$b" ]; then
-      for x in $bins; do [ -f "$TMP/$d/$x" ] && mv -f "$TMP/$d/$x" "$LOCAL_BIN/$x"; done
-      if [ -n "${TZ_CUR[$i]}" ]; then did "$nm $ver (was ${TZ_CUR[$i]})"; else did "$nm $ver"; fi
-    else
-      failed "$nm"
-    fi
-  done
+job_rel() { # job_rel INDEX: one tool of REL_TOOLS, from its GitHub release
+  local nm label repo asset dir files ver cur="${REL_CUR[$1]}" d f v x=x86_64 y=x86_64 a="$ARCH"
+  IFS='|' read -r nm label repo asset dir files _ _ <<< "${REL_TOOLS[$1]}"
+  [ "$ARCH" = arm64 ] && { x=aarch64; y=arm64; }
+  ver="${REL_LATEST[$1]}"; [ -n "$ver" ] || ver="$(gh_latest "$repo")" # the lookup may have failed
+  step "Installing $label${ver:+ $ver} in ~/.local/bin"
+  [ -n "$ver" ] || { failed "$label (could not look up the latest release)"; return 0; }
+  for f in asset dir; do v="${!f//@V/${ver#v}}"; v="${v//@X/$x}"; v="${v//@Y/$y}"; printf -v "$f" '%s' "${v//@A/$a}"; done
+  d="$TMP/rel-$nm"; rm -rf "$d"; mkdir -p "$d"
+  if fetch_once "https://github.com/$repo/releases/download/$ver/$asset" "$d.tgz" && tar -C "$d" -xzf "$d.tgz" \
+     && [ -x "$d/$dir/${files##* }" ]; then
+    for f in $files; do [ ! -f "$d/$dir/$f" ] || mv -f "$d/$dir/$f" "$LOCAL_BIN/$f"; done
+    did "$label $ver${cur:+ (was $cur)}"
+  else failed "$label ($ver)"; fi
+}
+job_ssh() { # tssh / trzsz settings and the ~/.ssh/config line for tsshd
   if [ "$SETUP_SSH" = 1 ] && { [ "$OS" = Darwin ] || [ -d "$HOME/Downloads" ]; }; then
     if [ ! -e "$HOME/.trzsz.conf" ]; then # used by `trzsz ssh`
       mkdir -p "$HOME/Downloads"
@@ -1512,32 +1481,6 @@ job_ssh() {
       "Host *" "  #!! TsshdPath ~/.local/bin/tsshd" >> "$SSH_CFG"
     did "~/.ssh/config: TsshdPath ~/.local/bin/tsshd (Host * at the end)"
   fi
-}
-release_bin() {
-  local label="$1" repo="$2" latest="$3" cur="$4" url="$5" member="$6" note="${7:-}" d
-  [ -n "$latest" ] || latest="$(gh_latest "$repo")"
-  if [ -z "$latest" ]; then
-    step "Installing $label"
-    failed "$label (could not look up the latest release)"
-    return 0
-  fi
-  step "Installing $label $latest in ~/.local/bin"
-  url="${url//@TAG@/$latest}"; url="${url//@VER@/${latest#v}}"; member="${member//@VER@/${latest#v}}"
-  d="$TMP/release-${member##*/}"; rm -rf "$d"; mkdir -p "$d"
-  if fetch_once "$url" "$d.tgz" && tar -C "$d" -xzf "$d.tgz" "$member" && mv -f "$d/$member" "$LOCAL_BIN/${member##*/}"; then
-    if [ -n "$cur" ]; then did "$label $latest (was $cur)"; else did "$label $latest${note:+ ($note)}"; fi
-  else
-    failed "$label ($latest)"
-  fi
-}
-job_lazygit() {
-  local a="$ARCH"; [ "$ARCH" = amd64 ] && a=x86_64
-  release_bin lazygit jesseduffield/lazygit "$LG_LATEST" "$LG_CUR" \
-    "https://github.com/jesseduffield/lazygit/releases/download/@TAG@/lazygit_@VER@_Linux_$a.tar.gz" lazygit
-}
-job_gh() { # signing in: offered at the end, else under Next
-  release_bin "GitHub CLI" cli/cli "$GH_LATEST" "$GH_CUR" \
-    "https://github.com/cli/cli/releases/download/@TAG@/gh_@VER@_linux_$ARCH.tar.gz" "gh_@VER@_linux_$ARCH/bin/gh"
 }
 job_pi() { # pi: npm package in ~/.local/opt/pi (needs Node.js 20.6+), no global install
   local v="${PI_LATEST:-latest}" nv
@@ -1568,11 +1511,6 @@ job_tailscale() { # userspace mode: Tailscale's static build (tailscale, tailsca
   else
     failed "Tailscale $v (userspace mode)"
   fi
-}
-job_fzf() {
-  release_bin fzf junegunn/fzf "$FZF_LATEST" "$FZF_CUR" \
-    "https://github.com/junegunn/fzf/releases/download/@TAG@/fzf-@VER@-linux_$ARCH.tar.gz" fzf \
-    "new shells: Ctrl-R history, Ctrl-T files, Alt-C cd"
 }
 job_uv() {
   # ---------- uv and Python (per user) ----------
@@ -1925,13 +1863,9 @@ job_claude_plugins() {
 [ "$NEED_NVIM" = 1 ] && job nvim "Neovim" job_nvim
 [ "$NEED_NODE" = 1 ] && job node "Node.js" job_node
 { [ "$NEED_UV" = 1 ] || [ "$NEED_PY" = 1 ]; } && job uv "uv and Python" job_uv
-[ "$NEED_LG" = 1 ] && job lazygit "lazygit" job_lazygit
-[ "$NEED_GH" = 1 ] && job gh "GitHub CLI" job_gh
-[ "$NEED_FZF" = 1 ] && job fzf "fzf" job_fzf
+for i in ${REL_ON[@]+"${REL_ON[@]}"}; do [ "${REL_NEED[i]}" = 0 ] || job "rel_$i" "${REL_TOOLS[$i]%%|*}" job_rel "$i"; done
 [ "$NEED_TSC_USER" = 1 ] && job tailscale "Tailscale" job_tailscale
-SSH_TODO=0
-for i in "${!TZ_TOOLS[@]}"; do [ "${TZ_NEED[$i]}" = 1 ] && SSH_TODO=1; done
-[ "$NEED_SSHCFG" = 1 ] && SSH_TODO=1
+SSH_TODO="$NEED_SSHCFG"
 if [ "$SETUP_SSH" = 1 ] && { [ "$OS" = Darwin ] || [ -d "$HOME/Downloads" ]; } \
    && { [ ! -e "$HOME/.trzsz.conf" ] || { [ ! -e "$HOME/.tssh.conf" ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/tssh/tssh.conf" ]; }; }; then
   SSH_TODO=1 # job_ssh's own test: ~/.trzsz.conf or a tssh config still to write

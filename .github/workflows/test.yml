@@ -22,11 +22,9 @@ jobs:
           - { name: macos arm64,        os: macos-latest, bash: /bin/bash } # macOS's own bash 3.2
     steps:
       - uses: actions/checkout@v5
-      - name: put ~/.local/bin on PATH (steps do not read ~/.bashrc)
-        run: echo "PATH=$HOME/.local/bin:$PATH" >> "$GITHUB_ENV"
       - name: install.sh
         timeout-minutes: 25
-        run: ${{ matrix.bash || 'bash' }} install.sh 2>&1 | tee "$RUNNER_TEMP/install.log"
+        run: echo "PATH=$HOME/.local/bin:$PATH" >> "$GITHUB_ENV"; ${{ matrix.bash || 'bash' }} install.sh 2>&1 | tee "$RUNNER_TEMP/install.log"
         shell: bash -o pipefail {0}
         env:
           DOTFILES_DIR: ${{ github.workspace }}
@@ -85,11 +83,9 @@ jobs:
               || { echo "::error title=zypper::$(printf '%s' "$out" | tail -25 | tr '\n' '|')"; exit 1; }
           fi
       - uses: actions/checkout@v5
-      - name: put ~/.local/bin on PATH (steps do not read ~/.bashrc)
-        run: echo "PATH=$HOME/.local/bin:$PATH" >> "$GITHUB_ENV"
       - name: install.sh
         timeout-minutes: 25
-        run: bash install.sh 2>&1 | tee "$RUNNER_TEMP/install.log"
+        run: echo "PATH=$HOME/.local/bin:$PATH" >> "$GITHUB_ENV"; bash install.sh 2>&1 | tee "$RUNNER_TEMP/install.log"
         shell: bash -o pipefail {0}
         env:
           DOTFILES_DIR: ${{ github.workspace }}
@@ -171,8 +167,6 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5 # only for the ci/ scripts; the install itself downloads the repo
-      - name: put ~/.local/bin on PATH (steps do not read ~/.bashrc)
-        run: echo "PATH=$HOME/.local/bin:$PATH" >> "$GITHUB_ENV"
       - name: wait until the short URL serves this commit's install.sh
         run: |
           curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.sh" -o want.sh
@@ -183,7 +177,7 @@ jobs:
           echo "::error::short URL still serves an older install.sh after 10 min"; exit 1
       - name: curl | bash
         timeout-minutes: 25
-        run: curl -fsSL ${{ github.repository_owner }}.github.io/dotfiles | bash 2>&1 | tee "$RUNNER_TEMP/install.log"
+        run: echo "PATH=$HOME/.local/bin:$PATH" >> "$GITHUB_ENV"; curl -fsSL ${{ github.repository_owner }}.github.io/dotfiles | bash 2>&1 | tee "$RUNNER_TEMP/install.log"
         shell: bash -o pipefail {0}
         env:
           DOTFILES_REPO: https://github.com/${{ github.repository }}

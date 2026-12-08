@@ -83,13 +83,9 @@ local function mason_todo(names)
     else
       local okv, latest = pcall(pkg.get_latest_version, pkg)
       latest = okv and latest or nil
-      if not pkg:is_installed() then
-        table.insert(todo, { name = name, pkg = pkg, to = latest })
-      else
-        local from = pkg:get_installed_version()
-        if latest and from and from ~= latest then
-          table.insert(todo, { name = name, pkg = pkg, from = from, to = latest })
-        end
+      local from = pkg:is_installed() and pkg:get_installed_version() or nil
+      if not pkg:is_installed() or (latest and from and from ~= latest) then
+        table.insert(todo, { name = name, pkg = pkg, from = from, to = latest })
       end
     end
   end
@@ -111,11 +107,8 @@ local function install_mason(names, timeout_ms)
           out(("  mason: failed %s: %s"):format(t.name, msg:sub(1, 200)))
         end
       end)
-      if t.from then
-        out(("  mason: updating %s %s -> %s"):format(t.name, t.from, t.to or "latest"))
-      else
-        out(("  mason: installing %s %s"):format(t.name, t.to or ""))
-      end
+      out(t.from and ("  mason: updating %s %s -> %s"):format(t.name, t.from, t.to or "latest")
+        or ("  mason: installing %s %s"):format(t.name, t.to or ""))
       pkg:install()
     end
   end
