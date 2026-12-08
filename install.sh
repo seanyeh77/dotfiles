@@ -663,9 +663,14 @@ gh_latest() { # gh_latest OWNER/REPO: tag of the latest GitHub release, empty on
   done
   return 0
 }
-outdated() { # outdated CURRENT LATEST: true when not installed, or a newer version is known
-  [ -z "$1" ] || { [ -n "$2" ] && [ "$1" != "$2" ]; }
+ver_lt() { # ver_lt A B: version A is older than B (a leading v is ignored)
+  local a="${1#v}" b="${2#v}"
+  [ "$a" != "$b" ] && [ "$(printf '%s\n%s\n' "$a" "$b" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$a" ]
 }
+outdated() { # outdated CURRENT LATEST: true when not installed, or a newer version is known (never a downgrade)
+  [ -z "$1" ] || { [ -n "$2" ] && ver_lt "$1" "$2"; }
+}
+differs() { [ -z "$1" ] || { [ -n "$2" ] && [ "$1" != "$2" ]; }; } # for commits, which have no order
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 OH_MY_TMUX="$DATA_HOME/oh-my-tmux"
 git_update() { # git_update DIR: "OLD NEW COUNT" when the upstream is ahead, empty otherwise
@@ -856,7 +861,7 @@ elif [ -n "${PYTHON_VERSION:-}" ]; then case "$PY_CUR" in "$PYTHON_VERSION"|"$PY
 elif outdated "$PY_CUR" "$PY_LATEST"; then NEED_PY=1; fi
 DF_CUR="$(cat "$STATE_DIR/version" 2>/dev/null || true)"; DF_LATEST="$(lookup_result dotfiles)"
 DF_CUR="${DF_CUR:0:7}"; DF_LATEST="${DF_LATEST:0:7}"
-NEED_DOTFILES=0; outdated "$DF_CUR" "$DF_LATEST" && NEED_DOTFILES=1
+NEED_DOTFILES=0; differs "$DF_CUR" "$DF_LATEST" && NEED_DOTFILES=1
 NEED_OMT=0; OMT_UPD=""
 if [ -d "$OH_MY_TMUX/.git" ]; then OMT_UPD="$(lookup_result omt)"; else NEED_OMT=1; fi
 NEED_LAZY=0; [ -d "$DATA_HOME/nvim/lazy/LazyVim" ] || NEED_LAZY=1
@@ -1019,7 +1024,6 @@ if [ "$USE_GHOSTTY" = 1 ] && [ ! -d /Applications/Ghostty.app ]; then
   NEED_GHOSTTY=1
   user_plan "Ghostty" "new, brew install --cask (terminal that shows images in nvim)"
 fi
-ver_lt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$1" ]; }
 TERM_UPD=() # "Name|/Applications/X.app|current|latest|zip url"
 TERM_NEXT=(); NEED_TERM_UPD=0
 for t in "Ghostty|/Applications/Ghostty.app|ghostty_app|ghostty|Ghostty > Check for Updates..." \
