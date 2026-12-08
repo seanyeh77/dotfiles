@@ -23,7 +23,7 @@ while IFS='|' read -r n src _; do
   if [ "$src" = skill ]; then r=1; [ -f "$HOME/.claude/skills/$n/SKILL.md" ] && r=0; check "skill $n" "$r"
   else case "$src" in official) m=claude-plugins-official ;; *) m="$src-plugins" ;; esac
     case "$list" in *"$n@$m"*) check "plugin $n@$m" 0 ;; *) check "plugin $n@$m" 1 ;; esac; fi
-done < <(sed -n 's/^  "\([^"|]*|[^"|]*|[^"]*\)"$/\1/p' install.sh)
+done < <(sed -n '/^CLAUDE_WORKFLOW_PLUGINS=(/,/^)/s/^  "\([^"|]*|[^"|]*|[^"]*\)"$/\1/p' install.sh)
 read -r attr push ntfy < <(node -e 'const s = require(process.env.HOME + "/.claude/settings.json"), a = s.attribution || {};
   const has = (ev) => (s.hooks?.[ev] || []).some((g) => g.hooks.some((h) => h.command.includes("claude-ntfy.js")));
   console.log([a.commit === "" && a.pr === "" && a.sessionUrl === false, s.agentPushNotifEnabled === true && s.inputNeededNotifEnabled === true,
