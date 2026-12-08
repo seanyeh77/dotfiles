@@ -380,8 +380,9 @@ fi
 # Presets: INSTALL_CLAUDE=1|0, CLAUDE_PLUGINS="a b", INSTALL_DOCKER=1|0, SETUP_TERMINAL=1|0,
 # INSTALL_FONT=1|0 (DOTFILES_FONT=1|0 too), SETUP_SSH=1|0 (tssh, trzsz, tsshd; `ssh` runs tssh),
 # CLAUDE_NTFY=1|0 (ntfy push when Claude is done / needs you; NTFY_URL, NTFY_TOPIC, NTFY_TOKEN),
-# INSTALL_PI=1|0 (pi, a minimal coding agent), INSTALL_GH=1|0 (GitHub CLI, signed in at the end), INSTALL_TAILSCALE=1|0 and TAILSCALE_SSH=1|0
-# (Tailscale, connected at the end; TAILSCALE_LOGIN_SERVER=URL of a Headscale server, TAILSCALE_AUTHKEY).
+# INSTALL_PI=1|0 (pi, a minimal coding agent), INSTALL_GH=1|0 (GitHub CLI, signed in at the end),
+# INSTALL_TAILSCALE=1|0 and TAILSCALE_SSH=1|0 (Tailscale, connected at the end;
+# TAILSCALE_LOGIN_SERVER=URL of a Headscale server, TAILSCALE_AUTHKEY).
 # Without a terminal, unset ones take the defaults.
 # name|source|description; source is a marketplace (official, knowledge-work) or "skill"
 CLAUDE_WORKFLOW_PLUGINS=(
@@ -417,19 +418,15 @@ fi
 DOCKER_BLOCKED=0
 if [ -n "$DOCKER_TODO" ] && [ "$SUDO_OK" = 0 ]; then DOCKER_BLOCKED=1; fi
 
-# Tailscale: tailscaled runs as root, so like Docker it is installed only with root, sudo or
-# Homebrew. Connected at the end, to Tailscale or to your own Headscale server.
-# Without sudo on Linux: userspace mode instead, tailscaled running as you (tailscale/tailscale-user).
+# Tailscale, connected at the end to Tailscale or to your own Headscale server. tailscaled runs as
+# root (installed with root, sudo or Homebrew); without sudo on Linux it runs as you instead, in
+# userspace mode (tailscale/tailscale-user). Not on Termux: Android has the Tailscale app.
 TSC_CLI=""; TSC_MODE=system
 TSC_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/tailscale"
 if grep -qs '^# dotfiles: Tailscale in userspace mode' "$LOCAL_BIN/tailscale"; then TSC_CLI="$LOCAL_BIN/tailscale"; TSC_MODE=user
 elif has tailscale; then TSC_CLI="$(command -v tailscale)"
 elif [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then TSC_CLI=/Applications/Tailscale.app/Contents/MacOS/Tailscale; fi
-TSC_OFFER=1; TSC_BLOCKED=0
-[ "$IS_TERMUX" = 1 ] && TSC_OFFER=0 # Android: the Tailscale app
-if [ "$TSC_OFFER" = 1 ] && [ -z "$TSC_CLI" ] && [ "$SUDO_OK" = 0 ]; then
-  if [ "$OS" = Linux ]; then TSC_MODE=user; else TSC_BLOCKED=1; fi
-fi
+[ -z "$TSC_CLI" ] && [ "$SUDO_OK" = 0 ] && TSC_MODE=user # (macOS always has Homebrew here)
 
 # Terminal (macOS): the one this runs in (TERM_PROGRAM; LC_TERMINAL / GHOSTTY_RESOURCES_DIR still
 # tell inside tmux) and the other one if installed; Ghostty is installed only when it is the one
@@ -498,7 +495,7 @@ fi
 [ -z "${SETUP_SSH:-}" ] && OPEN=1
 [ -z "${INSTALL_GH:-}" ] && OPEN=1
 [ -z "${INSTALL_PI:-}" ] && OPEN=1
-[ "$TSC_OFFER" = 1 ] && [ "$TSC_BLOCKED" = 0 ] && [ -z "${INSTALL_TAILSCALE:-}" ] && OPEN=1
+[ "$IS_TERMUX" = 0 ] && [ -z "${INSTALL_TAILSCALE:-}" ] && OPEN=1
 if [ -z "$ntfy_preset" ] && [ "${CLAUDE_NTFY:-}" = 0 ] && ! grep -qs '^ANSWERS_VERSION=[2-9]' "$ANSWERS"; then
   unset CLAUDE_NTFY
 fi
@@ -601,8 +598,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   [ "$FONT_OFFER" = 1 ] && m_add font "JetBrainsMono Nerd Font" "the icons in nvim and tmux" main "${INSTALL_FONT:-1}"
   m_add ssh "SSH tools" "ssh runs tssh: tsz / trz file transfer, host menu, tsshd" main "${SETUP_SSH:-1}"
   m_add gh "GitHub CLI (gh)" "pull requests, issues and Actions from the terminal; sign in at the end" main "${INSTALL_GH:-1}"
-  if [ "$TSC_OFFER" = 1 ] && [ "$TSC_BLOCKED" = 1 ]; then m_add tailscale "Tailscale" "needs sudo, which you do not have here" off 0
-  elif [ "$TSC_OFFER" = 1 ]; then
+  if [ "$IS_TERMUX" = 0 ]; then
     d="VPN to your tailnet, on Tailscale or your own Headscale; connect at the end"
     [ -n "$TSC_CLI" ] && d="connect this machine to Tailscale or your Headscale (installed)"
     [ "$TSC_MODE" = user ] && d="no sudo: runs as you, in ~; reach the tailnet with tsproxy"
@@ -623,11 +619,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   SETUP_SSH="$(m_value ssh)"
   INSTALL_GH="$(m_value gh)"
   INSTALL_PI="$(m_value pi)"
-  sv_ts=""; sv_tss=""
-  if [ "$TSC_OFFER" = 1 ] && [ "$TSC_BLOCKED" = 0 ]; then
-    INSTALL_TAILSCALE="$(m_value tailscale)"; TAILSCALE_SSH="$(m_value tailscale-ssh)"
-    sv_ts="$INSTALL_TAILSCALE"; sv_tss="$TAILSCALE_SSH"
-  fi
+  INSTALL_TAILSCALE="$(m_value tailscale)"; TAILSCALE_SSH="$(m_value tailscale-ssh)"
   SAVED_ANSWERS=0; ASKED=1
   # Only what the checklist showed is saved: an option not offered now (no sudo for Docker, no
   # iTerm2 / Ghostty yet, no font offer) stays unanswered, so the checklist asks once it is offered
@@ -637,7 +629,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   mkdir -p "$STATE_DIR"
   printf 'ANSWERS_VERSION=2\nINSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nCLAUDE_NTFY=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\n' \
     "$INSTALL_CLAUDE" "$CLAUDE_PLUGINS" "$ALL_PLUGINS" "$sv_d" "$sv_t" "$sv_f" \
-    "${SETUP_SSH:-1}" "${CLAUDE_NTFY:-1}" "${INSTALL_GH:-1}" "$sv_ts" "$sv_tss" "${INSTALL_PI:-1}" > "$ANSWERS"
+    "${SETUP_SSH:-1}" "${CLAUDE_NTFY:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" > "$ANSWERS"
 fi
 # Defaults for anything still unset (no terminal: CI, cron)
 INSTALL_CLAUDE="${INSTALL_CLAUDE:-0}"; INSTALL_DOCKER="${INSTALL_DOCKER:-0}"
@@ -645,11 +637,7 @@ SETUP_TERMINAL="${SETUP_TERMINAL:-1}"; INSTALL_FONT="${INSTALL_FONT:-1}"; SETUP_
 INSTALL_GH="${INSTALL_GH:-1}"
 INSTALL_PI="${INSTALL_PI:-0}"
 INSTALL_TAILSCALE="${INSTALL_TAILSCALE:-0}"; TAILSCALE_SSH="${TAILSCALE_SSH:-0}"
-[ "$TSC_OFFER" = 1 ] || INSTALL_TAILSCALE=0
-if [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TSC_BLOCKED" = 1 ]; then
-  warn "Tailscale needs sudo, which you do not have here: ask an admin to install it"
-  INSTALL_TAILSCALE=0
-fi
+[ "$IS_TERMUX" = 0 ] || INSTALL_TAILSCALE=0
 if [ "$INSTALL_CLAUDE" = 1 ]; then CLAUDE_PLUGINS="${CLAUDE_PLUGINS-$ALL_PLUGINS}"; else CLAUDE_PLUGINS=""; fi
 # Without a terminal (nothing was asked): on when a topic is known, from NTFY_TOPIC or an earlier setup
 if [ -z "${CLAUDE_NTFY:-}" ]; then
@@ -749,7 +737,7 @@ if [ "$USE_ITERM" = 1 ] || [ "$USE_GHOSTTY" = 1 ]; then CH="$CH $S_DOT terminal 
 [ "$INSTALL_GH" = 1 ] && CH="$CH $S_DOT gh"
 [ "$INSTALL_PI" = 1 ] && CH="$CH $S_DOT pi"
 if [ "$INSTALL_TAILSCALE" = 1 ]; then
-  tsc_where="${TSC_SERVER#https://}"; tsc_where="${tsc_where#http://}"
+  tsc_where="${TSC_SERVER#*://}"
   [ "$TSC_MODE" = user ] && tsc_where="userspace${tsc_where:+, $tsc_where}"
   CH="$CH $S_DOT Tailscale${tsc_where:+ ($tsc_where)}"; [ "$TAILSCALE_SSH" = 1 ] && CH="$CH + SSH"
 fi
@@ -1246,9 +1234,10 @@ NEED_LAZY=0; [ -d "$DATA_HOME/nvim/lazy/LazyVim" ] || NEED_LAZY=1
 
 # pi (npm package @mariozechner/pi-coding-agent) in ~/.local/opt/pi, linked into ~/.local/bin
 PI_DIR="$LOCAL_OPT/pi"; PI_PKG="$PI_DIR/node_modules/@mariozechner/pi-coding-agent/package.json"
+pi_version() { sed -n 's/^[[:space:]]*"version": *"\([^"]*\)".*/\1/p' "$PI_PKG" 2>/dev/null | head -n 1 || true; }
 NEED_PI=0; PI_CUR=""; PI_LATEST=""
 if [ "$INSTALL_PI" = 1 ]; then
-  PI_CUR="$(sed -n 's/^[[:space:]]*"version": *"\([^"]*\)".*/\1/p' "$PI_PKG" 2>/dev/null | head -n 1 || true)"
+  PI_CUR="$(pi_version)"
   PI_LATEST="$(lookup_result pi)"
   outdated "$PI_CUR" "$PI_LATEST" && NEED_PI=1
 fi
@@ -1345,7 +1334,6 @@ if [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TSC_MODE" = user ]; then
   # userspace mode: Tailscale's static build in ~/.local/share/tailscale, kept at the latest release
   TSC_U_CUR="$("$TSC_DATA/bin/tailscale" version 2>/dev/null | head -n 1 || true)"
   TSC_U_LATEST="$(lookup_result tailscale)"
-  TSC_HOW="userspace mode, no sudo"
   if outdated "$TSC_U_CUR" "$TSC_U_LATEST"; then
     NEED_TSC_USER=1; user_plan "Tailscale" "$(change "$TSC_U_CUR" "$TSC_U_LATEST" "~/.local/share/tailscale, userspace mode (no sudo)")"
   fi
@@ -1864,15 +1852,10 @@ install_tree "$SRC/nvim" "$CONFIG_HOME/nvim" nvim lazyvim.json
 [ -f "$CONFIG_HOME/nvim/init.lua" ] || die "could not copy the nvim config to $CONFIG_HOME/nvim"
 install_file "$SRC/tmux/tmux.conf.local" "$HOME/.tmux.conf.local" tmux.conf.local
 install_file "$SRC/shell/env.sh" "$STATE_DIR/env.sh" env.sh
-# Tailscale in userspace mode: `tailscale` (starts tailscaled as you) and `tsproxy` in ~/.local/bin;
-# its proxy port is fixed per user (several users on one machine) and kept in ~/.config/dotfiles/tailscale
+# Tailscale in userspace mode: `tailscale` (starts tailscaled as you) and `tsproxy` in ~/.local/bin
 if [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TSC_MODE" = user ]; then
-  mkdir -p "$LOCAL_BIN"
   install_file "$SRC/tailscale/tailscale-user" "$LOCAL_BIN/tailscale" tailscale-user
-  chmod +x "$LOCAL_BIN/tailscale"; ln -sf tailscale "$LOCAL_BIN/tsproxy"
-  if ! grep -qs '^TS_PROXY_PORT=' "$TSC_CONF"; then
-    ( umask 077; mkdir -p "$STATE_DIR"; printf 'TS_PROXY_PORT=%s\n' "$((20000 + $(id -u) % 10000))" >> "$TSC_CONF" )
-  fi
+  ln -sf tailscale "$LOCAL_BIN/tsproxy"
   TSC_CLI="$LOCAL_BIN/tailscale"
 fi
 [ "$CLAUDE_NTFY" = 1 ] && install_file "$SRC/claude/ntfy-hook.js" "$NTFY_HOOK" claude-ntfy.js
@@ -2093,13 +2076,13 @@ job_pi() { # pi: npm package in ~/.local/opt/pi (needs Node.js 20.6+), no global
   local v="${PI_LATEST:-latest}" nv
   step "Installing pi $v in ~/.local/opt/pi"
   nv="$(node -v 2>/dev/null | tr -d v || true)"
-  if [ -z "$nv" ] || [ "$(printf '%s\n20.6.0\n' "$nv" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" != 20.6.0 ]; then
+  if [ -z "$nv" ] || ver_lt "$nv" 20.6.0; then
     failed "pi (needs Node.js 20.6 or newer${nv:+, found $nv})"; return 0
   fi
   if npm install --silent --no-fund --no-audit --prefix "$PI_DIR" "@mariozechner/pi-coding-agent@$v" >/dev/null \
      && [ -x "$PI_DIR/node_modules/.bin/pi" ]; then
     ln -sf "$PI_DIR/node_modules/.bin/pi" "$LOCAL_BIN/pi"
-    v="$(sed -n 's/^[[:space:]]*"version": *"\([^"]*\)".*/\1/p' "$PI_PKG" | head -n 1)"
+    v="$(pi_version)"
     if [ -n "$PI_CUR" ]; then did "pi $v (was $PI_CUR)"; else did "pi $v"; fi
   else
     failed "pi ($v, npm install @mariozechner/pi-coding-agent)"
@@ -2681,20 +2664,20 @@ if [ "$INSTALL_TAILSCALE" = 1 ] && [ -n "$TSC_CLI" ] && [ "$TSC_NO_SERVICE" = 0 
   [ "$OS" = Linux ] && [ "$tsc_root" = 1 ] && tsc_args+=(--operator="$(id -un)")
   # sudo (it may ask for the password on a terminal; without one only a cached or NOPASSWD sudo)
   tsc_sudo=()
-  if [ "$tsc_root" = 1 ] && has sudo && [ "$BREW_SUDO_OFF" = 0 ]; then
+  if [ "$tsc_root" = 1 ] && [ "$SUDO_OK" != 0 ] && [ "$BREW_SUDO_OFF" = 0 ]; then # not with NO_SUDO=1
     if [ "$HAS_TTY" = 1 ]; then tsc_sudo=(sudo); else tsc_sudo=(sudo -n); fi
   fi
-  TSC_UP_CMD="${tsc_sudo[*]:+${tsc_sudo[*]} }tailscale up --ssh=$tsc_ssh${TSC_SERVER:+ --login-server=$TSC_SERVER}"
-  [ "$OS" = Linux ] && [ "$tsc_root" = 1 ] && TSC_UP_CMD="$TSC_UP_CMD --operator=\$USER"
-  TSC_UP_CMD="${TSC_UP_CMD/sudo -n /sudo }"
-  if tsc_running; then
+  tsc() { ${tsc_sudo[@]+"${tsc_sudo[@]}"} "$TSC_CLI" "$@"; }
+  tsc_was_up=0; tsc_running && tsc_was_up=1
+  if [ "$tsc_was_up" = 1 ]; then
     step "Tailscale: Tailscale SSH $( [ "$tsc_ssh" = true ] && echo on || echo off )"
-    if "$TSC_CLI" set --ssh="$tsc_ssh" >/dev/null 2>&1 || on_screen ${tsc_sudo[@]+"${tsc_sudo[@]}"} "$TSC_CLI" set --ssh="$tsc_ssh"; then TSC_UP_CMD=""
-    else failed "Tailscale SSH (tailscale set --ssh=$tsc_ssh)"; TSC_UP_CMD=""; fi
+    # as you first: as the operator no sudo (and no password) is needed
+    "$TSC_CLI" set --ssh="$tsc_ssh" >/dev/null 2>&1 || on_screen tsc set --ssh="$tsc_ssh" \
+      || failed "Tailscale SSH (tailscale set --ssh=$tsc_ssh)"
   elif [ -n "${TAILSCALE_AUTHKEY:-}" ]; then
     step "Connecting Tailscale${TSC_SERVER:+ to $TSC_SERVER}"
     ( umask 077; printf '%s\n' "$TAILSCALE_AUTHKEY" > "$TMP/ts-authkey" )
-    on_screen ${tsc_sudo[@]+"${tsc_sudo[@]}"} "$TSC_CLI" "${tsc_args[@]}" --auth-key="file:$TMP/ts-authkey" || true
+    on_screen tsc "${tsc_args[@]}" --auth-key="file:$TMP/ts-authkey" || true
     rm -f "$TMP/ts-authkey"
   elif [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ]; then
     step_end
@@ -2705,14 +2688,15 @@ if [ "$INSTALL_TAILSCALE" = 1 ] && [ -n "$TSC_CLI" ] && [ "$TSC_NO_SERVICE" = 0 
       *) printf 'yes\n\n' >/dev/tty
          printf '  %sOpen the URL below and sign in (waits up to 10 minutes)%s\n' "$D" "$N" >/dev/tty
          printf '%s[?25h' "$ESC" >/dev/tty
-         ${tsc_sudo[@]+"${tsc_sudo[@]}"} "$TSC_CLI" "${tsc_args[@]}" </dev/tty >/dev/tty 2>&1 || true
+         tsc "${tsc_args[@]}" </dev/tty >/dev/tty 2>&1 || true
          printf '\n' >/dev/tty ;;
     esac
   fi
-  if [ -n "$TSC_UP_CMD" ] && tsc_running; then
-    v="$("$TSC_CLI" ip -4 2>/dev/null | head -n 1 || true)"
-    did "Tailscale: connected${v:+ as $v}${TSC_SERVER:+ (${TSC_SERVER#https://})}"
-    TSC_UP_CMD=""
+  if [ "$tsc_was_up" = 0 ]; then
+    if tsc_running; then
+      v="$("$TSC_CLI" ip -4 2>/dev/null | head -n 1 || true)"
+      did "Tailscale: connected${v:+ as $v}${TSC_SERVER:+ (${TSC_SERVER#*://})}"
+    else TSC_UP_CMD="${tsc_sudo[*]:+sudo }tailscale ${tsc_args[*]}"; fi # under Next
   fi
 fi
 
@@ -2733,12 +2717,12 @@ NEXT+=("Open a new shell, then run nvim or tmux (:checkhealth and :Mason show th
 if [ "$INSTALL_PI" = 1 ] && [ -z "$PI_CUR" ] && [ -x "$LOCAL_BIN/pi" ]; then
   NEXT+=("Run pi, then /login (Claude Pro / Max, ChatGPT, GitHub Copilot, ...) or set an API key such as ANTHROPIC_API_KEY")
 fi
-if [ "${INSTALL_TAILSCALE:-0}" = 1 ] && [ "$TSC_MODE" = user ] && [ -x "$TSC_DATA/bin/tailscaled" ]; then
+if [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TSC_MODE" = user ] && [ -x "$TSC_DATA/bin/tailscaled" ]; then
   NEXT+=("Tailscale runs in userspace mode (no sudo): reach the tailnet with tsproxy, e.g. tsproxy ssh HOST, tsproxy curl http://HOST")
 fi
-if [ "${INSTALL_TAILSCALE:-0}" = 1 ] && [ -n "$TSC_CLI" ] && [ "$TSC_NO_SERVICE" = 1 ]; then
-  if [ "$PM" = brew ]; then NEXT+=("Tailscale: start tailscaled (sudo brew services start tailscale), then sudo tailscale up${TSC_SERVER:+ --login-server=$TSC_SERVER}")
-  else NEXT+=("Tailscale: no systemd here, so tailscaled was not started (sudo tailscaled &), then sudo tailscale up${TSC_SERVER:+ --login-server=$TSC_SERVER}"); fi
+if [ "$TSC_NO_SERVICE" = 1 ]; then
+  v="sudo tailscaled &, no systemd here"; [ "$PM" = brew ] && v="sudo brew services start tailscale"
+  NEXT+=("Tailscale: start tailscaled ($v), then run this installer again to connect")
 fi
 NEXT+=(${TERM_NEXT[@]+"${TERM_NEXT[@]}"})
 [ "${DOCKER_RELOGIN:-0}" = 1 ] && NEXT+=("Docker: log out and back in (or run: newgrp docker), then docker runs without sudo")
