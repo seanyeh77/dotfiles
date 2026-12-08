@@ -1,6 +1,7 @@
 name: test
 defaults:
   run:
+    shell: bash
 on:
   push:
   pull_request:
