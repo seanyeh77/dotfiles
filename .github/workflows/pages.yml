@@ -1,7 +1,5 @@
 name: pages
 
-# Publishes install.sh at https://seanyeh77.github.io/dotfiles so the install command stays short:
-#   curl -fsSL seanyeh77.github.io/dotfiles | bash
 on:
   push:
     branches: [main]

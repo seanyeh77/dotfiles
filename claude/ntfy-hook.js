@@ -1,19 +1,8 @@
 #!/usr/bin/env node
-// Claude Code hook (Stop and Notification events): push a message to ntfy (https://ntfy.sh, or
-// your own server). install.sh copies it to ~/.config/dotfiles/claude-ntfy.js and adds it to
-// ~/.claude/settings.json; the server, topic and token are in ~/.config/dotfiles/ntfy (never in
-// the repo). The environment variables of the same names override that file.
-//
-//   NTFY_URL          server, default https://ntfy.sh
-//   NTFY_TOPIC        topic (anyone who knows it can read it: make it hard to guess)
-//   NTFY_TOKEN        access token, for a server that needs one (optional)
-//
-// It never holds Claude up: the message is sent by a detached curl, and any error is ignored.
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const cp = require("child_process");
-
 const cfgFile = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "dotfiles", "ntfy");
 const cfg = {};
 try {
@@ -23,16 +12,12 @@ try {
   }
 } catch {}
 const get = (k, d = "") => process.env[k] || cfg[k] || d;
-
 const topic = get("NTFY_TOPIC");
 if (!topic) process.exit(0);
-
 let input = {};
 try {
   input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
 } catch {}
-
-// Claude's last text in the session transcript (JSON lines)
 function lastText(file) {
   let lines = [];
   try {
@@ -55,7 +40,6 @@ function lastText(file) {
   }
   return "";
 }
-
 const ev = input.hook_event_name;
 const home = os.homedir();
 let dir = input.cwd || process.cwd();
@@ -63,11 +47,9 @@ if (dir === home || dir.startsWith(home + "/")) dir = "~" + dir.slice(home.lengt
 const where = `${os.hostname().split(".")[0]}:${dir}`;
 let msg;
 if (ev === "Notification") {
-  // "Claude is waiting for your input" comes a minute after every turn: the Stop message already said so
   if (input.notification_type === "idle_prompt" || /waiting for your input/i.test(input.message || "")) process.exit(0);
   msg = { title: `Claude needs you · ${where}`, message: input.message || "Claude is waiting for you", priority: 4, tags: ["bell"] };
 } else if (ev === "Stop") {
-  // Every finished turn (stop_hook_active: Claude is already continuing because of a Stop hook)
   if (input.stop_hook_active) process.exit(0);
   let text = input.last_assistant_message || lastText(input.transcript_path) || "Finished";
   if (text.length > 400) text = text.slice(0, 400) + "…";
@@ -75,10 +57,6 @@ if (ev === "Notification") {
 } else {
   process.exit(0);
 }
-
-// JSON publishing (POST to the server root) keeps titles and text in UTF-8
-// The token and the text go to curl as a config on stdin (-K -), not as arguments, which other
-// users on a shared machine could read with ps while curl runs
 const body = JSON.stringify({ topic, ...msg });
 const conf = ['header = "Content-Type: application/json"', `data = ${JSON.stringify(body)}`];
 const token = get("NTFY_TOKEN");
