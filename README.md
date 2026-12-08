@@ -20,7 +20,7 @@ Run it again to update. Without a terminal it prints plain lines. Nothing of the
 - **System** (sudo): only missing OS packages (git, tmux, compilers, ripgrep, ...), never upgraded; on Arch `pacman -Syu` first. Skipped without sudo.
 - **Only you** (`~`): Neovim, Node.js LTS, tree-sitter, [uv](https://docs.astral.sh/uv/), Python, lazygit, [gh](https://cli.github.com) (sign in offered at the end), [fzf](https://github.com/junegunn/fzf), nvim plugins, LSP servers, Claude Code and pi, kept at the latest release.
 - **Docker** (off by default, needs sudo): Docker Desktop on macOS, Engine + Compose on Linux, and you in the `docker` group.
-- **OS**: macOS, Debian, Ubuntu, Fedora, RHEL, Arch, openSUSE, Alpine, WSL and Termux, on amd64 or arm64. Old glibc gets Neovim from `neovim/neovim-releases` and a tree-sitter CLI built with Rust.
+- **OS**: macOS, Debian, Ubuntu, Fedora, RHEL, Arch, openSUSE and WSL, on amd64 or arm64. Old glibc gets Neovim from `neovim/neovim-releases` and a tree-sitter CLI built with Rust.
 
 ## Tailscale
 
