@@ -141,3 +141,15 @@ case "$-" in *i*)
     unset _s
   fi ;;
 esac
+
+# Tailscale in userspace mode (a machine without sudo, see tailscale/tailscale-user in the dotfiles
+# repo): start tailscaled again after a reboot, once this machine has signed in and unless you ran
+# `tailscale daemon stop`. In the background, so the shell does not wait; interactive shells only.
+case "$-" in *i*)
+  _p="/tmp/tailscale-$(id -u)/tailscaled.pid"
+  if ! grep -qs tailscaled "/proc/$(cat "$_p" 2>/dev/null)/cmdline" \
+     && grep -qs '^# dotfiles: Tailscale in userspace mode' "$HOME/.local/bin/tailscale"; then
+    ( "$HOME/.local/bin/tailscale" daemon autostart >/dev/null 2>&1 & )
+  fi
+  unset _p ;;
+esac
