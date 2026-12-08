@@ -19,13 +19,15 @@ vim.keymap.set("n", "<leader>gc", function()
   })
 end, { desc = "Compare with a commit (toggle)" })
 
+local function file(fmt) -- the buffer's file name in FMT, or nil (with a warning) when it has none
+  local path = vim.fn.expand(fmt)
+  if path ~= "" then return path end
+  vim.notify("This buffer has no file", vim.log.levels.WARN)
+end
 local function copy_path(fmt, with_line)
   return function()
-    local path = vim.fn.expand(fmt)
-    if path == "" then
-      vim.notify("This buffer has no file", vim.log.levels.WARN)
-      return
-    end
+    local path = file(fmt)
+    if not path then return end
     if with_line then path = path .. ":" .. vim.fn.line(".") end
     vim.fn.setreg("+", path)
     vim.notify("Copied " .. path)
@@ -36,11 +38,8 @@ vim.keymap.set("n", "<leader>fY", copy_path("%:."), { desc = "Copy relative file
 vim.keymap.set("n", "<leader>fl", copy_path("%:p", true), { desc = "Copy file path:line" })
 
 vim.keymap.set("n", "<leader>fo", function()
-  local path = vim.fn.expand("%:p")
-  if path == "" then
-    vim.notify("This buffer has no file", vim.log.levels.WARN)
-    return
-  end
+  local path = file("%:p")
+  if not path then return end
   if vim.env.SSH_CONNECTION then
     vim.notify("Over SSH: run `tsz " .. vim.fn.expand("%:.") .. "` in the shell to download it", vim.log.levels.WARN)
     return

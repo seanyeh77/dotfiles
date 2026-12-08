@@ -20,7 +20,6 @@ DOTFILES_DIR="${DOTFILES_DIR:-}"
 if [ -n "$DOTFILES_DIR" ]; then DOTFILES_DIR="$(CDPATH='' cd -- "$DOTFILES_DIR" 2>/dev/null && pwd -P || echo "$DOTFILES_DIR")"; fi
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 STATE_DIR="$CONFIG_HOME/dotfiles"   # env.sh, git hooks, installed version, saved answers
-OLD_DOTFILES="$HOME/dotfiles"       # where older versions of this installer kept the repo
 has()  { command -v "$1" >/dev/null 2>&1; }
 
 # ---------- Output ----------
@@ -44,9 +43,7 @@ else
 fi
 COLS=80
 term_cols() {
-  [ "$HAS_TTY" = 1 ] || return 0
-  local c
-  c="$(stty size </dev/tty 2>/dev/null | awk '{print $2}' || true)"
+  local c=""; [ "$HAS_TTY" = 0 ] || c="$(stty size </dev/tty 2>/dev/null | awk '{print $2}' || true)"
   case "$c" in ''|*[!0-9]*) ;; *) [ "$c" -gt 20 ] && COLS="$c" ;; esac
   return 0
 }
@@ -55,19 +52,20 @@ term_cols
 SPIN_PID=""; STEP_LABEL=""; STEP_T0=0; STEP_BAD=0; STEP_MSGS=()
 TILDE="~" # for ${PATH_VAR/#$HOME/$TILDE}: a literal ~ there is expanded (bash 4.3+) or keeps its \ (3.2)
 last_line() { tail -n 1 "$1" 2>/dev/null | tr -d '\r' | sed "s/${ESC}\[[0-9;?]*[A-Za-z]//g; /^==> /d; /^!! /d" || true; }
+spin_line() { # spin_line FRAME LABEL SECONDS LOG: "⠋ label 12s  last line of LOG", cut to the window
+  local lab="${2:0:$((COLS > 30 ? COLS - 16 : 14))}" d w
+  d="$(last_line "$4")"; w=$((COLS - ${#lab} - 14)); [ "$w" -gt 0 ] || w=0
+  printf '\r%s[K  %s%s%s %s %s%ss  %s%s' "$ESC" "$TC" "$1" "$TN" "$lab" "$TD" "$3" "${d:0:$w}" "$TN"
+}
 spin_start() {
   [ "$UI" = 1 ] || return 0
   local label="$1" t0="$SECONDS"
   (
     trap - INT TERM; exec 2>/dev/null
-    i=0; nf=${#SPIN_FRAMES[@]}
+    i=0
     while :; do
       [ $((i % 5)) = 0 ] && term_cols
-      d="$(last_line "$INSTALL_LOG")"
-      label="${label:0:$((COLS > 30 ? COLS - 16 : 14))}" # a wrapped line would not be redrawn in place
-      w=$((COLS - ${#label} - 14)); [ "$w" -gt 0 ] || w=0
-      printf '\r%s[K  %s%s%s %s %s%ss  %s%s' "$ESC" "$TC" "${SPIN_FRAMES[$((i % nf))]}" "$TN" "$label" \
-        "$TD" "$((SECONDS - t0))" "${d:0:$w}" "$TN" >&3
+      spin_line "${SPIN_FRAMES[$((i % ${#SPIN_FRAMES[@]}))]}" "$label" "$((SECONDS - t0))" "$INSTALL_LOG" >&3
       i=$((i + 1)); sleep 0.2 2>/dev/null || sleep 1
     done
   ) &
@@ -150,7 +148,7 @@ job() { # job NAME LABEL FUNCTION
   return 0
 }
 jobs_draw() { # one line per job: its result once it is done (its .rc file exists), else a spinner
-  local i jd lab rc m d el w
+  local i jd lab rc m el
   [ $((J_TICK % 5)) = 0 ] && term_cols
   for i in "${!J_NAMES[@]}"; do
     jd="$TMP/job.${J_NAMES[$i]}"; lab="$(cat "$jd.label" 2>/dev/null || true)"
@@ -160,11 +158,7 @@ jobs_draw() { # one line per job: its result once it is done (its .rc file exist
       if [ "$rc" = 0 ] && ! grep -q '^failed' "$jd.res"; then m="$G$S_OK$N"; else m="$Y$S_WARN$N"; fi
       printf '\r%s[K  %s %s %s(%ss)%s\n' "$ESC" "$m" "${lab:0:$((COLS > 30 ? COLS - 12 : 18))}" "$D" "$el" "$N" >&3
     else
-      d="$(last_line "$jd.log")"
-      lab="${lab:0:$((COLS > 30 ? COLS - 16 : 14))}" # a wrapped line would not be redrawn in place
-      w=$((COLS - ${#lab} - 14)); [ "$w" -gt 0 ] || w=0
-      printf '\r%s[K  %s%s%s %s %s%ss  %s%s\n' "$ESC" "$C" "${SPIN_FRAMES[$((J_TICK % ${#SPIN_FRAMES[@]}))]}" "$N" \
-        "$lab" "$D" "$((SECONDS - J_T0[i]))" "${d:0:$w}" "$N" >&3
+      { spin_line "${SPIN_FRAMES[$((J_TICK % ${#SPIN_FRAMES[@]}))]}" "$lab" "$((SECONDS - J_T0[i]))" "$jd.log"; echo; } >&3
     fi
   done
 }
@@ -219,27 +213,19 @@ LOCAL_OPT="$HOME/.local/opt"
 mkdir -p "$LOCAL_BIN" "$LOCAL_OPT"
 case ":$PATH:" in *":$LOCAL_BIN:"*) ;; *) PATH="$LOCAL_BIN:$PATH" ;; esac
 export PATH
-fetch_once() { # fetch_once URL [OUTFILE]
-  local c=(curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 60)
-  if has curl; then
-    if [ $# -ge 2 ]; then "${c[@]}" -o "$2" "$1"; else "${c[@]}" "$1"; fi
-  elif has wget; then
-    if [ $# -ge 2 ]; then wget -q -T 60 -t 1 -O "$2" "$1"; else wget -q -T 60 -t 1 -O- "$1"; fi
+fetch_once() { # fetch_once URL FILE
+  if has curl; then curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 60 -o "$2" "$1"
+  elif has wget; then wget -q -T 60 -t 1 -O "$2" "$1"
   else die "Need curl or wget"; fi
 }
 fetch_quiet() { # fetch_quiet URL: at most 30 s
   if has curl; then curl -fsSL --connect-timeout 10 --max-time 30 "$1" 2>/dev/null || true
   elif has wget; then wget -qO- -T 30 "$1" 2>/dev/null || true; fi
 }
-fetch() { # fetch URL [OUTFILE]
+fetch() { # fetch URL FILE: up to 4 tries
   local i
   for i in 1 2 3 4; do
-    if [ $# -ge 2 ]; then
-      fetch_once "$@" && return 0
-    else
-      local out
-      out="$(fetch_once "$@")" && { printf '%s\n' "$out"; return 0; }
-    fi
+    fetch_once "$@" && return 0
     [ "$i" -lt 4 ] && { warn "download failed, retrying in $((i * 5)) s: $1"; sleep $((i * 5)); }
   done
   die "download failed after 4 attempts: $1"
@@ -311,7 +297,6 @@ CLAUDE_WORKFLOW_PLUGINS=(
 )
 ALL_PLUGINS=""; for e in "${CLAUDE_WORKFLOW_PLUGINS[@]}"; do ALL_PLUGINS="$ALL_PLUGINS ${e%%|*}"; done
 ALL_PLUGINS="${ALL_PLUGINS# }"
-PLUGINS_ADDED_LATER="modern-web-guidance"
 in_docker_group() { id -nG "$(id -un)" 2>/dev/null | tr ' ' '\n' | grep -x docker >/dev/null; }
 DOCKER_TODO="" # install | group | empty: what Docker would need here
 if [ "$IS_TERMUX" = 1 ]; then :            # Android: no kernel support for containers
@@ -350,7 +335,6 @@ elif [ "$IS_WSL" = 0 ] && [ "$IS_TERMUX" = 0 ] && [ -z "${SSH_CONNECTION:-}" ] \
 fi
 case "${DOTFILES_FONT:-}" in 1|0) INSTALL_FONT="${INSTALL_FONT:-$DOTFILES_FONT}"; [ "$DOTFILES_FONT" = 1 ] && FONT_OFFER=1 ;; esac
 ANSWERS="$STATE_DIR/answers"
-ntfy_preset="${CLAUDE_NTFY+set}"
 SAVED_ANSWERS=0
 if [ "${DOTFILES_ASK:-0}" != 1 ] && [ -f "$ANSWERS" ]; then
   [ -z "${CLAUDE_PLUGINS+set}" ] && grep -q '^CLAUDE_PLUGINS=' "$ANSWERS" && PLUGINS_SAVED=1
@@ -361,10 +345,7 @@ if [ "${DOTFILES_ASK:-0}" != 1 ] && [ -f "$ANSWERS" ]; then
 fi
 OPEN=0 # something that applies here has no answer yet
 if [ "${PLUGINS_SAVED:-0}" = 1 ] && [ "${INSTALL_CLAUDE:-1}" = 1 ] && [ -n "${CLAUDE_PLUGINS:-}" ]; then
-  known="${CLAUDE_PLUGINS_KNOWN-}"
-  if [ -z "$known" ]; then
-    for p in $ALL_PLUGINS; do case " $PLUGINS_ADDED_LATER " in *" $p "*) ;; *) known="$known $p" ;; esac; done
-  fi
+  known="${CLAUDE_PLUGINS_KNOWN:-$ALL_PLUGINS}"
   for p in $ALL_PLUGINS; do
     case " $known " in *" $p "*) ;; *) CLAUDE_PLUGINS="${CLAUDE_PLUGINS:+$CLAUDE_PLUGINS }$p"; NEW_PLUGINS="${NEW_PLUGINS:+$NEW_PLUGINS }$p"; OPEN=1 ;; esac
   done
@@ -375,7 +356,6 @@ fi
 [ "$FONT_OFFER" = 1 ] && [ -z "${INSTALL_FONT:-}" ] && OPEN=1
 for k in SETUP_SSH INSTALL_GH INSTALL_PI; do [ -n "${!k:-}" ] || OPEN=1; done
 [ "$IS_TERMUX" = 0 ] && [ -z "${INSTALL_TAILSCALE:-}" ] && OPEN=1
-if [ -z "$ntfy_preset" ] && [ "${CLAUDE_NTFY:-}" = 0 ] && ! grep -qs '^ANSWERS_VERSION=[2-9]' "$ANSWERS"; then unset CLAUDE_NTFY; fi
 if [ -z "${CLAUDE_NTFY:-}" ] && grep -qs '^NTFY_TOPIC=..*' "$STATE_DIR/ntfy"; then CLAUDE_NTFY=1; fi
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${CLAUDE_NTFY:-}" ] && OPEN=1
 M_ID=(); M_LABEL=(); M_DESC=(); M_KIND=(); M_ON=()
@@ -488,7 +468,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   sv_t=""; [ -n "$TERM_OFFER" ] && sv_t="${SETUP_TERMINAL:-1}"
   sv_f=""; [ "$FONT_OFFER" = 1 ] && sv_f="${INSTALL_FONT:-1}"
   mkdir -p "$STATE_DIR"
-  printf 'ANSWERS_VERSION=2\nINSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nCLAUDE_NTFY=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\n' \
+  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nCLAUDE_NTFY=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\n' \
     "$INSTALL_CLAUDE" "$CLAUDE_PLUGINS" "$ALL_PLUGINS" "$sv_d" "$sv_t" "$sv_f" \
     "${SETUP_SSH:-1}" "${CLAUDE_NTFY:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" > "$ANSWERS"
 fi
@@ -685,11 +665,7 @@ if [ "$NEED_OS" = 1 ] && [ "$(id -u)" -eq 0 ]; then
     apk)     with_timeout 180 apk update -q </dev/null >/dev/null 2>&1 && INDEX_FRESH=1 ;;
   esac # (failed: refreshed again with the others, in the plan)
 fi
-OLD_TS_LINK=0
-if [ -L /usr/local/bin/tree-sitter ]; then
-  case "$(readlink /usr/local/bin/tree-sitter)" in */.cargo/bin/tree-sitter) OLD_TS_LINK=1 ;; esac
-fi
-NEED_SYS=0; [ "$NEED_OS" = 1 ] || [ "$OLD_TS_LINK" = 1 ] && NEED_SYS=1
+NEED_SYS="$NEED_OS"
 nvim_ok() { # Neovim on PATH and >= 0.11
   local v; v="$(nvim --version 2>/dev/null)" || return 1
   v="$(printf '%s' "${v%%$'\n'*}" | sed -E 's/^NVIM v([0-9]+)\.([0-9]+).*/\1 \2/')"
@@ -863,26 +839,25 @@ lookup_wait() {
   wait ${L_PIDS[@]+"${L_PIDS[@]}"} 2>/dev/null || true
 }
 lookup_wait
-NVIM_CUR=""; NVIM_LATEST=""; NEED_NVIM=0
+need() { # need VAR CURRENT LATEST: VAR_CUR, VAR_LATEST, NEED_VAR=1 when missing or outdated
+  printf -v "${1}_CUR" '%s' "$2"; printf -v "${1}_LATEST" '%s' "$3"
+  if outdated "$2" "$3"; then printf -v "NEED_$1" 1; else printf -v "NEED_$1" 0; fi
+}
+bin_ver() { # bin_ver NAME SED: "v" + the version that SED finds in `NAME --version`, empty if none
+  local v=""; [ -x "$LOCAL_BIN/$1" ] && v="$("$LOCAL_BIN/$1" --version 2>/dev/null | sed -n "$2" | head -n 1 || true)"
+  printf '%s' "${v:+v$v}"
+}
+for v in NVIM NODE TS LG GH FZF; do need "$v" "" ""; printf -v "NEED_$v" 0; done
 if [ "$USE_PM" = 0 ]; then
-  NVIM_CUR="$(first_line "$("$LOCAL_OPT/nvim/bin/nvim" --version 2>/dev/null || true)")"; NVIM_CUR="${NVIM_CUR#NVIM }"
-  NVIM_LATEST="$(lookup_result nvim)"
-  case "$NVIM_LATEST" in v[0-9]*) ;; *) NVIM_LATEST="" ;; esac
-  outdated "$NVIM_CUR" "$NVIM_LATEST" && NEED_NVIM=1
-fi
-NODE_CUR=""; NODE_LATEST=""; NEED_NODE=0
-if [ "$USE_PM" = 0 ]; then
-  NODE_CUR="$("$LOCAL_OPT/node/bin/node" -v 2>/dev/null || true)"
-  NODE_LATEST="$(lookup_result node)"
-  outdated "$NODE_CUR" "$NODE_LATEST" && NEED_NODE=1
-fi
-TS_CUR=""; TS_LATEST=""; NEED_TS=0
-if [ "$USE_PM" = 0 ]; then
-  if ts_works "$LOCAL_BIN/tree-sitter"; then
-    TS_CUR="$("$LOCAL_BIN/tree-sitter" --version 2>/dev/null || true)"; TS_CUR="$(printf '%s' "$TS_CUR" | awk '{print "v" $2}')"
-  fi
-  TS_LATEST="$(lookup_result ts)"
-  outdated "$TS_CUR" "$TS_LATEST" && NEED_TS=1
+  v="$(first_line "$("$LOCAL_OPT/nvim/bin/nvim" --version 2>/dev/null || true)")"; l="$(lookup_result nvim)"
+  case "$l" in v[0-9]*) ;; *) l="" ;; esac
+  need NVIM "${v#NVIM }" "$l"
+  need NODE "$("$LOCAL_OPT/node/bin/node" -v 2>/dev/null || true)" "$(lookup_result node)"
+  v=""; ts_works "$LOCAL_BIN/tree-sitter" && v="$(bin_ver tree-sitter 's/^tree-sitter \([^ ]*\).*/\1/p')"
+  need TS "$v" "$(lookup_result ts)"
+  need LG "$(bin_ver lazygit 's/.*, version=\([^,]*\),.*/\1/p')" "$(lookup_result lazygit)"
+  [ "$INSTALL_GH" = 0 ] || need GH "$(bin_ver gh '1s/^gh version \([^ ]*\).*/\1/p')" "$(lookup_result gh)"
+  need FZF "$(bin_ver fzf '1s/^\([^ ]*\).*/\1/p')" "$(lookup_result fzf)"
 fi
 UV_CUR=""; [ -x "$LOCAL_BIN/uv" ] && UV_CUR="$("$LOCAL_BIN/uv" --version 2>/dev/null | awk '{print $2}' || true)"
 UV_LATEST="$(lookup_result uv)"
@@ -906,27 +881,6 @@ done
 SSH_CFG="$HOME/.ssh/config"
 NEED_SSHCFG=0
 if [ "$SETUP_SSH" = 1 ] && [ "$IS_TERMUX" = 0 ] && ! grep -qs 'TsshdPath' "$SSH_CFG"; then NEED_SSHCFG=1; fi
-LG_CUR=""; LG_LATEST=""; NEED_LG=0
-if [ "$USE_PM" = 0 ]; then
-  [ -x "$LOCAL_BIN/lazygit" ] && LG_CUR="v$("$LOCAL_BIN/lazygit" --version 2>/dev/null | sed -n 's/.*, version=\([^,]*\),.*/\1/p' || true)"
-  [ "$LG_CUR" = v ] && LG_CUR=""
-  LG_LATEST="$(lookup_result lazygit)"
-  outdated "$LG_CUR" "$LG_LATEST" && NEED_LG=1
-fi
-GH_CUR=""; GH_LATEST=""; NEED_GH=0
-if [ "$USE_PM" = 0 ] && [ "$INSTALL_GH" = 1 ]; then
-  [ -x "$LOCAL_BIN/gh" ] && GH_CUR="v$("$LOCAL_BIN/gh" --version 2>/dev/null | sed -n '1s/^gh version \([^ ]*\).*/\1/p' || true)"
-  [ "$GH_CUR" = v ] && GH_CUR=""
-  GH_LATEST="$(lookup_result gh)"
-  outdated "$GH_CUR" "$GH_LATEST" && NEED_GH=1
-fi
-FZF_CUR=""; FZF_LATEST=""; NEED_FZF=0
-if [ "$USE_PM" = 0 ]; then
-  [ -x "$LOCAL_BIN/fzf" ] && FZF_CUR="v$("$LOCAL_BIN/fzf" --version 2>/dev/null | awk '{print $1}' || true)"
-  [ "$FZF_CUR" = v ] && FZF_CUR=""
-  FZF_LATEST="$(lookup_result fzf)"
-  outdated "$FZF_CUR" "$FZF_LATEST" && NEED_FZF=1
-fi
 PY_CUR=""; [ -x "$LOCAL_BIN/python3" ] && PY_CUR="$("$LOCAL_BIN/python3" --version 2>/dev/null | awk '{print $2}' || true)"
 PY_LATEST=""
 if [ -n "${PYTHON_VERSION:-}" ]; then PY_LATEST="$PYTHON_VERSION"; else PY_LATEST="$(lookup_result python)"; fi
@@ -938,20 +892,6 @@ elif outdated "$PY_CUR" "$PY_LATEST"; then NEED_PY=1; fi
 DF_CUR="$(cat "$STATE_DIR/version" 2>/dev/null || true)"; DF_LATEST="$(lookup_result dotfiles)"
 DF_CUR="${DF_CUR:0:7}"; DF_LATEST="${DF_LATEST:0:7}"
 NEED_DOTFILES=0; outdated "$DF_CUR" "$DF_LATEST" && NEED_DOTFILES=1
-RM_OLD=0
-if [ "$DOTFILES_DIR" != "$(cd "$OLD_DOTFILES" 2>/dev/null && pwd -P || echo "$OLD_DOTFILES")" ] \
-   && [ -d "$OLD_DOTFILES/.git" ] && has git; then
-  og() { git -c safe.directory="$OLD_DOTFILES" -C "$OLD_DOTFILES" "$@"; }
-  case "$(og remote get-url origin 2>/dev/null || true)" in
-    *seanyeh77/dotfiles*|"$DOTFILES_REPO"*)
-      st="$(og status --porcelain --untracked-files=all --ignored 2>/dev/null || echo x)"
-      if [ -z "$(printf '%s\n' "$st" | grep -v ' nvim/lazy-lock.json$' || true)" ] \
-         && [ -z "$(og log --oneline '@{u}..HEAD' 2>/dev/null || echo x)" ] \
-         && [ -z "$(og log --oneline --branches --not --remotes 2>/dev/null || echo x)" ] \
-         && [ -z "$(og stash list 2>/dev/null || echo x)" ]; then RM_OLD=1
-      else warn "~/dotfiles has changes of yours, so it is kept; nothing uses it any more"; fi ;;
-  esac
-fi
 NEED_OMT=0; OMT_UPD=""
 if [ -d "$OH_MY_TMUX/.git" ]; then OMT_UPD="$(lookup_result omt)"; else NEED_OMT=1; fi
 NEED_LAZY=0; [ -d "$DATA_HOME/nvim/lazy/LazyVim" ] || NEED_LAZY=1
@@ -994,10 +934,6 @@ fi
 SYS_PLAN=(); USER_PLAN=()
 sys_plan()  { SYS_PLAN+=("$1"$'\t'"$2"); }
 user_plan() { USER_PLAN+=("$1"$'\t'"$2"); }
-print_rows() { # print_rows "NAME<TAB>DETAIL"...: aligned in two columns
-  printf '%s\n' "$@" | awk -F'\t' '{ n[NR] = $1; d[NR] = $2; if (length($1) > w) w = length($1) }
-    END { for (i = 1; i <= NR; i++) printf "     %-" w "s  %s\n", n[i], d[i] }'
-}
 change()    { # change CURRENT LATEST [WHERE]: "new X" or "X -> Y"
   local to="${2:-latest}"
   if [ -n "$1" ]; then printf '%s -> %s' "$1" "$to"; else printf 'new %s' "$to"; fi
@@ -1067,7 +1003,6 @@ if [ "$(id -u)" -ne 0 ] && [ -d "$HOME/.npm" ] && [ -n "$(find "$HOME/.npm" ! -u
   NPM_FIX=1; NEED_SYS=1
   sys_plan "~/.npm" "has files owned by root (from an earlier sudo npm): sudo chown them back to you"
 fi
-[ "$OLD_TS_LINK" = 1 ] && sys_plan "old link" "rm /usr/local/bin/tree-sitter (points into one user's ~/.cargo)"
 if [ "$NVIM_REPO" = neovim/neovim ]; then NVIM_WHERE="~/.local/opt/nvim"; else NVIM_WHERE="~/.local/opt/nvim (build for glibc $GLIBC_VER)"; fi
 [ "$NEED_NVIM" = 1 ]     && user_plan "Neovim" "$(change "$NVIM_CUR" "$NVIM_LATEST" "$NVIM_WHERE")"
 [ "$NEED_NODE" = 1 ]     && user_plan "Node.js (LTS)" "$(change "$NODE_CUR" "$NODE_LATEST" "~/.local/opt/node")"
@@ -1088,7 +1023,6 @@ done
 [ "$NEED_SSHCFG" = 1 ] && user_plan "~/.ssh/config" "a Host * block at the end: TsshdPath ~/.local/bin/tsshd (for tssh --udp)"
 [ "$NEED_PY" = 1 ]       && user_plan "Python" "$(change "$PY_CUR" "$PY_LATEST" "with uv, python3 in ~/.local/bin")"
 [ "$NEED_DOTFILES" = 1 ] && user_plan "dotfiles" "$(change "$DF_CUR" "$DF_LATEST" "copied into ~/.config/nvim, ~/.tmux.conf.local, ...")"
-[ "$RM_OLD" = 1 ] && user_plan "old ~/dotfiles" "removed (no longer used: the config is copied into place)"
 [ "$NEED_OMT" = 1 ]      && user_plan "Oh my tmux!" "new, latest commit"
 if [ -n "$OMT_UPD" ]; then set -- $OMT_UPD; user_plan "Oh my tmux!" "$1 -> $2 ($3 new commits)"; fi
 [ "$NEED_LAZY" = 1 ]     && user_plan "nvim plugins" "new, LazyVim, LSP servers, formatters, parsers (latest)"
@@ -1119,7 +1053,7 @@ elif [ "$INSTALL_CLAUDE" = 1 ] && [ "$CLAUDE_NTFY" = 0 ] && grep -qs 'claude-ntf
 fi
 if [ "$INSTALL_CLAUDE" = 1 ]; then
   v="$(gitg config --global core.hooksPath 2>/dev/null || true)"
-  if [ -z "$v" ] || [ "$v" = "$OLD_DOTFILES/git/hooks" ]; then
+  if [ -z "$v" ]; then
     NEED_GIT_HOOK=1
     user_plan "git commit-msg hook" "remove Claude co-author lines from every commit (git config --global core.hooksPath)"
   elif [ "$v" != "$GIT_HOOKS" ]; then
@@ -1196,7 +1130,7 @@ plan_rows() {
   done
   for i in "${!NA[@]}"; do
     room=$((COLS - wn - wv - 10)); [ "$room" -gt 0 ] || room=0
-    rest="${RE[$i]}"; [ ${#rest} -gt "$room" ] && rest="${rest:0:$((room > ${#S_ELL} ? room - ${#S_ELL} : 0))}$S_ELL"
+    rest="${RE[$i]}"; [ "$UI" = 1 ] && [ ${#rest} -gt "$room" ] && rest="${rest:0:$((room > ${#S_ELL} ? room - ${#S_ELL} : 0))}$S_ELL"
     printf '    %s %-*s  %s%s%*s%s  %s%s%s\n' "${SY[$i]}" "$wn" "${NA[$i]}" "$B" "${VE[$i]}" $((wv - ${#VE[$i]})) "" "$N" "$D" "$rest" "$N" >&3
   done
 }
@@ -1206,18 +1140,18 @@ case "$SUDO_OK" in
   1) if [ "$IS_TERMUX" = 1 ]; then SYS_HOW="no sudo needed"
      elif [ "$PM" = brew ]; then
        SYS_HOW="Homebrew"
-       if [ "$NPM_FIX" = 1 ] || [ "$OLD_TS_LINK" = 1 ]; then
-         if [ "${NO_SUDO:-0}" = 1 ]; then SYS_HOW="Homebrew; ~/.npm and old links not changed (NO_SUDO=1)"
-         else SYS_HOW="Homebrew; sudo, asks for your password, for ~/.npm and old links"; fi
+       if [ "$NPM_FIX" = 1 ]; then
+         if [ "${NO_SUDO:-0}" = 1 ]; then SYS_HOW="Homebrew; ~/.npm not changed (NO_SUDO=1)"
+         else SYS_HOW="Homebrew; sudo, asks for your password, for ~/.npm"; fi
        fi
      elif [ "$(id -u)" -eq 0 ]; then SYS_HOW="as root"
      else SYS_HOW="sudo"; fi ;;
   *) SYS_HOW="sudo, asks for your password" ;;
 esac
+# the plan, on the terminal or (plain, uncut) in the log
 if [ ${#SYS_PLAN[@]} -eq 0 ] && [ ${#USER_PLAN[@]} -eq 0 ]; then
-  if [ "$UI" = 1 ]; then printf '\n  %s%s%s Everything is installed and up to date %s(the config files are still synced)%s\n\n' "$G" "$S_OK" "$N" "$D" "$N" >&3
-  else log "Everything is installed and up to date"; fi
-elif [ "$UI" = 1 ]; then
+  printf '\n  %s%s%s Everything is installed and up to date %s(the config files are still synced)%s\n\n' "$G" "$S_OK" "$N" "$D" "$N" >&3
+else
   printf '\n' >&3
   if [ ${#SYS_PLAN[@]} -gt 0 ]; then
     h="$SYS_HOW"; [ "$SUDO_OK" = 0 ] && h="$R$h$N"
@@ -1228,31 +1162,17 @@ elif [ "$UI" = 1 ]; then
     printf '  %sYou%s %s%s only %s, in ~, no sudo%s\n' "$B" "$N" "$D" "$S_DOT" "$(id -un)" "$N" >&3
     plan_rows "${USER_PLAN[@]}"
   fi
-  if [ "$ARCH_UPG" = 1 ]; then
-    printf '\n  %sOn Arch, installing a package upgrades the system first; your own tools follow the latest release.%s\n' "$D" "$N" >&3
-  else
-    printf '\n  %sInstalled OS packages are kept as they are; your own tools follow the latest release.%s\n' "$D" "$N" >&3
-  fi
-else
-  log "To install or update:"
-  if [ ${#SYS_PLAN[@]} -gt 0 ]; then
-    echo "   System, $SYS_WHO ($SYS_HOW):"
-    print_rows "${SYS_PLAN[@]}"
-  fi
-  if [ ${#USER_PLAN[@]} -gt 0 ]; then
-    echo "   Only you ($(id -un)), in ~, no sudo:"
-    print_rows "${USER_PLAN[@]}"
-  fi
-  if [ "$ARCH_UPG" = 1 ]; then echo "   On Arch, installing a package upgrades the system first; everything else is kept at the latest release."
-  else echo "   Installed OS packages are left as they are; everything else is kept at the latest release."; fi
+  if [ "$ARCH_UPG" = 1 ]; then r="On Arch, installing a package upgrades the system first"; else r="Installed OS packages are kept as they are"; fi
+  printf '\n  %s%s; your own tools follow the latest release.%s\n' "$D" "$r" "$N" >&3
 fi
+ask_yn() { # ask_yn QUESTION NO-WORD: one key on the terminal, true unless n / q / Esc
+  local k=""; printf '\n  %s %s[Y/n]%s ' "$1" "$TD" "$TN" >/dev/tty
+  IFS= read -rsn1 k </dev/tty || k=n
+  case "$k" in [Nn]|[Qq]|"$ESC") printf '%s\n' "$2" >/dev/tty; return 1 ;; esac
+  printf 'yes\n\n' >/dev/tty
+}
 if [ $((${#SYS_PLAN[@]} + ${#USER_PLAN[@]})) -gt 0 ] && [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ]; then
-  printf '\n  %sInstall?%s %s[Y/n]%s ' "$TB" "$TN" "$TD" "$TN" >/dev/tty
-  k=""; IFS= read -rsn1 k </dev/tty || k=n
-  case "$k" in
-    [Nn]|[Qq]|"$ESC") printf 'no\n\n  Nothing changed.\n' >/dev/tty; exit 0 ;;
-    *) printf 'yes\n\n' >/dev/tty ;;
-  esac
+  ask_yn "${TB}Install?${TN}" no || { printf '\n  Nothing changed.\n' >/dev/tty; exit 0; }
 fi
 RUN_T0="$SECONDS"
 DONE=(); SYS_DONE=(); FAILED=()
@@ -1337,21 +1257,20 @@ fi
 if { [ "$NEED_DOCKER" = 1 ] || [ "$NEED_DOCKER_GROUP" = 1 ]; } && [ "$SUDO_OK" != 1 ]; then failed "Docker (needs sudo, which was not given)"; fi
 if [ "$NEED_DOCKER" = 1 ] && [ "$SUDO_OK" = 1 ]; then
   step "Installing Docker"
+  # shellcheck disable=SC2024 # the log is written as this user, on purpose
+  get_docker() { fetch_once https://get.docker.com "$TMP/get-docker.sh" && sudo sh "$TMP/get-docker.sh" > "$TMP/docker.log" 2>&1; }
   docker_ok=0
   case "$PM" in
     brew)
       if on_screen env HOMEBREW_NO_AUTO_UPDATE=1 brew install --cask docker-desktop \
          || on_screen env HOMEBREW_NO_AUTO_UPDATE=1 brew install --cask docker; then docker_ok=1; fi ;;
     apt-get|yum)
-      # shellcheck disable=SC2024 # the log is written as this user, on purpose
-      if fetch_once https://get.docker.com "$TMP/get-docker.sh" && sudo sh "$TMP/get-docker.sh" > "$TMP/docker.log" 2>&1; then docker_ok=1
+      if get_docker; then docker_ok=1
       elif [ "$PM" = apt-get ] && pm_add docker.io >> "$TMP/docker.log" 2>&1; then
         pm_add docker-compose-v2 >/dev/null 2>&1 || pm_add docker-compose >/dev/null 2>&1 || true; docker_ok=1
       fi ;;
     dnf)
-      if [ "$OS_ID" = fedora ]; then
-        # shellcheck disable=SC2024 # the log is written as this user, on purpose
-        fetch_once https://get.docker.com "$TMP/get-docker.sh" && sudo sh "$TMP/get-docker.sh" > "$TMP/docker.log" 2>&1 && docker_ok=1
+      if [ "$OS_ID" = fedora ]; then get_docker && docker_ok=1
       else # RHEL, Rocky, Alma, CentOS Stream: Docker's CentOS repository
         { sudo dnf install -y dnf-plugins-core \
           && sudo dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo \
@@ -1422,18 +1341,10 @@ if [ "$NPM_FIX" = 1 ]; then
     failed "npm cache ~/.npm is owned by root, so npm-based LSP servers fail (run: sudo chown -R $(id -un) ~/.npm)"
   fi
 fi
-if [ "$OLD_TS_LINK" = 1 ]; then
-  if [ "$SUDO_OK" = 1 ] && [ "$BREW_SUDO_OFF" = 0 ] && on_screen sudo rm -f /usr/local/bin/tree-sitter; then
-    sys_did "removed old link /usr/local/bin/tree-sitter"
-  else
-    failed "old link /usr/local/bin/tree-sitter points into one user's ~/.cargo (run: sudo rm /usr/local/bin/tree-sitter)"
-  fi
-fi
 if ! has fd && has fdfind; then ln -sf "$(command -v fdfind)" "$LOCAL_BIN/fd"; fi
 LAZY_LOCK="$DATA_HOME/nvim/lazy-lock.json"
 lock_commits() { [ -f "$1" ] && sed -n 's/^ *"\([^"]*\)": *{.*"commit": *"\([0-9a-f]\{7\}\).*/\1 \2/p' "$1" | LC_ALL=C sort; }
-if [ -f "$LAZY_LOCK" ]; then lock_commits "$LAZY_LOCK" > "$TMP/lock.before" || true
-else lock_commits "$OLD_DOTFILES/nvim/lazy-lock.json" > "$TMP/lock.before" 2>/dev/null || true; fi
+lock_commits "$LAZY_LOCK" > "$TMP/lock.before" || true
 
 # ---------- dotfiles: copy this repo's config into place ----------
 step "Installing the config files"
@@ -1448,12 +1359,7 @@ PRISTINE="$STATE_DIR/installed" # what the last install put in place, to tell yo
 STAMP="$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$STATE_DIR"
 CHANGED=0
-drop_link() {
-  case "$(readlink "$1" 2>/dev/null || true)" in
-    "$OLD_DOTFILES"/*) rm -f "${1:?}" ;;
-    *) mv "$1" "$1.bak.$STAMP"; warn "moved your link $1 aside (${1##*/}.bak.$STAMP)" ;;
-  esac
-}
+drop_link() { mv "$1" "$1.bak.$STAMP"; warn "moved your link $1 aside (${1##*/}.bak.$STAMP)"; }
 install_file() {
   local src="$1" dst="$2" pris="$PRISTINE/$3"
   if [ -L "$dst" ]; then drop_link "$dst"
@@ -1537,10 +1443,6 @@ for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
   case "$rc" in
     */.zshrc) [ -f "$rc" ] || [ "$OS" = Darwin ] || continue ;;
   esac
-  if grep -qs '/shell/env.sh" # dotfiles$' "$rc"; then
-    grep -v '/shell/env.sh" # dotfiles$' "$rc" > "$TMP/rc" || true
-    cat "$TMP/rc" > "$rc"
-  fi
   grep -qsF "$SOURCE_LINE" "$rc" || printf '\n%s\n' "$SOURCE_LINE" >> "$rc"
 done
 case "${SHELL:-}" in
@@ -1833,11 +1735,13 @@ job_claude() {
       else failed "Claude Code (its installer ran, but claude is not on PATH; see the log)"; fi
     fi
 }
+headless() { # headless WHAT LOG PATTERN: dotfiles.headless.install(WHAT); the lines matching PATTERN on screen
+  with_timeout 1500 env DOTFILES_HEADLESS_INSTALL=1 nvim --headless -c "lua require('dotfiles.headless').install('$1')" \
+    -c "cquit 1" </dev/null 2>&1 | tee "$2" | awk "/$3/ { print; fflush() }" # (BusyBox grep has no --line-buffered)
+}
 job_mason() {
   step "Installing and updating LSP servers and formatters (Mason)"
-  if with_timeout 1500 env DOTFILES_HEADLESS_INSTALL=1 nvim --headless -c "lua require('dotfiles.headless').install('mason')" \
-       -c "cquit 1" </dev/null 2>&1 | tee "$TMP/headless.log" \
-       | awk '/mason: |^!!/ { print; fflush() }'; then # (BusyBox grep has no --line-buffered)
+  if headless mason "$TMP/headless.log" 'mason: |^!!'; then
     [ "$NEED_LAZY" = 1 ] && did "nvim plugins, LSP servers and formatters (latest)"
     sed -n 's/^ *mason: updating \(.*\)/Mason \1/p; s/^ *mason: installing \(.*\)/Mason \1 (new)/p' "$TMP/headless.log" \
       | tr -d '\r' > "$TMP/mason.done"
@@ -1918,13 +1822,7 @@ job_parsers() {
   fi
   step "Compiling treesitter parsers"
   export CFLAGS="${CFLAGS:--O2}"
-  if with_timeout 1500 env DOTFILES_HEADLESS_INSTALL=1 nvim --headless -c "lua require('dotfiles.headless').install('parsers')" \
-       -c "cquit 1" </dev/null 2>&1 | tee "$TMP/parsers.log" \
-       | awk '/treesitter round|^!!/ { print; fflush() }'; then
-    :
-  else
-    failed "some treesitter parsers (open nvim and run :checkhealth nvim-treesitter)"
-  fi
+  headless parsers "$TMP/parsers.log" 'treesitter round|^!!' || failed "some treesitter parsers (open nvim and run :checkhealth nvim-treesitter)"
 }
 claude_fix_marketplaces() {
     local km="${CLAUDE_CODE_PLUGIN_CACHE_DIR:-}/known_marketplaces.json" mp src plugins p
@@ -2134,31 +2032,17 @@ if [ "$INSTALL_CLAUDE" = 1 ]; then
   fi
 fi
 
-# ---------- The old ~/dotfiles clone (nothing points into it any more) ----------
-if [ "$RM_OLD" = 1 ]; then
-  if [ "$(gitg config --global core.hooksPath 2>/dev/null || true)" = "$OLD_DOTFILES/git/hooks" ]; then
-    gitg config --global core.hooksPath "$GIT_HOOKS"
-  fi
-  f="$CONFIG_HOME/ghostty/config"; t="$(readlink "$f" 2>/dev/null || true)"
-  case "$t" in "$OLD_DOTFILES"/*) [ -e "$t" ] && rm -f "$f" && cp "$t" "$f" ;; esac
-  rm -rf "${HOME:?}/dotfiles" && did "removed the old ~/dotfiles (no longer used)"
-fi
-
 # ---------- GitHub CLI: sign in once ----------
 GH_SIGNIN=0
 if [ "$INSTALL_GH" = 1 ] && has gh && ! gh auth status >/dev/null 2>&1; then
   if [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ]; then
     step_end # the line of the previous step is finished before the question
-    printf '\n  %sGitHub CLI%s: sign in to GitHub now? %s[Y/n]%s ' "$TB" "$TN" "$TD" "$TN" >/dev/tty
-    k=""; IFS= read -rsn1 k </dev/tty || k=n
-    case "$k" in
-      [Nn]|[Qq]|"$ESC") printf 'later\n' >/dev/tty ;;
-      *) printf 'yes\n\n' >/dev/tty
-         printf '%s[?25h' "$ESC" >/dev/tty
-         while IFS= read -rsn1 -t 0.3 _ </dev/tty 2>/dev/null; do :; done
-         GLAMOUR_STYLE="${GLAMOUR_STYLE:-dark}" gh auth login -h github.com </dev/tty >/dev/tty 2>&1 || true
-         printf '\n' >/dev/tty ;;
-    esac
+    if ask_yn "${TB}GitHub CLI${TN}: sign in to GitHub now?" later; then
+      printf '%s[?25h' "$ESC" >/dev/tty
+      while IFS= read -rsn1 -t 0.3 _ </dev/tty 2>/dev/null; do :; done
+      GLAMOUR_STYLE="${GLAMOUR_STYLE:-dark}" gh auth login -h github.com </dev/tty >/dev/tty 2>&1 || true
+      printf '\n' >/dev/tty
+    fi
   fi
   if gh auth status >/dev/null 2>&1; then did "GitHub CLI: signed in"; else GH_SIGNIN=1; fi
 fi
@@ -2190,16 +2074,11 @@ if [ "$INSTALL_TAILSCALE" = 1 ] && [ -n "$TSC_CLI" ] && [ "$TSC_NO_SERVICE" = 0 
     rm -f "$TMP/ts-authkey"
   elif [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ]; then
     step_end
-    printf '\n  %sTailscale%s: connect this machine%s now? %s[Y/n]%s ' "$TB" "$TN" "${TSC_SERVER:+ to $TSC_SERVER}" "$TD" "$TN" >/dev/tty
-    k=""; IFS= read -rsn1 k </dev/tty || k=n
-    case "$k" in
-      [Nn]|[Qq]|"$ESC") printf 'later\n' >/dev/tty ;;
-      *) printf 'yes\n\n' >/dev/tty
-         printf '  %sOpen the URL below and sign in (waits up to 10 minutes)%s\n' "$D" "$N" >/dev/tty
-         printf '%s[?25h' "$ESC" >/dev/tty
-         tsc "${tsc_args[@]}" </dev/tty >/dev/tty 2>&1 || true
-         printf '\n' >/dev/tty ;;
-    esac
+    if ask_yn "${TB}Tailscale${TN}: connect this machine${TSC_SERVER:+ to $TSC_SERVER} now?" later; then
+      printf '  %sOpen the URL below and sign in (waits up to 10 minutes)%s\n%s[?25h' "$D" "$N" "$ESC" >/dev/tty
+      tsc "${tsc_args[@]}" </dev/tty >/dev/tty 2>&1 || true
+      printf '\n' >/dev/tty
+    fi
   fi
   if [ "$tsc_was_up" = 0 ]; then
     if tsc_running; then
@@ -2270,11 +2149,8 @@ if [ "$UI" = 1 ]; then
     [ "$nm" -gt 0 ] && printf '    %s%s%s LSP servers and tools (Mason): %d changed %s(list in the log)%s\n' "$Y" "$S_UP" "$N" "$nm" "$D" "$N" >&3
     return 0
   }
-  if [ ${#FAILED[@]} -gt 0 ]; then
-    printf '\n  %s%s Done with problems%s %s(%s)%s\n' "$B$Y" "$S_WARN" "$N" "$D" "$el" "$N" >&3
-  else
-    printf '\n  %s%s Done%s %s(%s)%s\n' "$B$G" "$S_OK" "$N" "$D" "$el" "$N" >&3
-  fi
+  if [ ${#FAILED[@]} -gt 0 ]; then r="$B$Y$S_WARN Done with problems"; else r="$B$G$S_OK Done"; fi
+  printf '\n  %s%s %s(%s)%s\n' "$r" "$N" "$D" "$el" "$N" >&3
   if [ ${#SYS_DONE[@]} -gt 0 ]; then printf '\n  %sSystem%s\n' "$B" "$N" >&3; sum_rows "${SYS_DONE[@]}"; fi
   if [ ${#DONE[@]} -gt 0 ]; then printf '\n  %sYou%s\n' "$B" "$N" >&3; sum_rows "${DONE[@]}"; fi
   if [ ${#SYS_DONE[@]} -eq 0 ] && [ ${#DONE[@]} -eq 0 ]; then printf '  %sNothing new was installed.%s\n' "$D" "$N" >&3; fi
