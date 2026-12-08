@@ -10,7 +10,7 @@ Neovim ([LazyVim](https://www.lazyvim.org)) and tmux ([Oh my tmux!](https://gith
 curl -fsSL seanyeh77.github.io/dotfiles | bash
 ```
 
-1. **Choose**: a checklist of the optional parts (Claude Code and its plugins, Docker, terminal setup, Nerd Font, SSH tools, GitHub CLI, Tailscale). `↑↓` move, `Space` toggles, `Enter` continues. Your choices are remembered.
+1. **Choose**: a checklist of the optional parts (Claude Code and its plugins, pi, Docker, terminal setup, Nerd Font, SSH tools, GitHub CLI, Tailscale). `↑↓` move, `Space` toggles, `Enter` continues. Your choices are remembered.
 2. **Plan**: what will be installed or updated, with versions, split into system changes (sudo) and your own `~`. One key press to confirm.
 3. **Install**: one line per step with a spinner; independent downloads (Neovim, Node.js, uv and Python, lazygit, GitHub CLI, SSH tools, fonts, Claude Code) run in parallel, as do the LSP servers (16 at a time), the treesitter parsers and Claude's plugins; on macOS, `brew update` runs while you read the plan. The commands' output goes to `~/.local/state/dotfiles/install.log`. Before anything is downloaded it checks the free space (a first install takes about 2 GB in `~`) and stops with a message when there is too little; if it stops on an error it did not report, it says so and shows the space left, since a full disk or quota is the usual cause.
 4. **Summary**: what changed, what failed and why, and the next steps.
@@ -50,6 +50,8 @@ Pick it and its plugins in the checklist (all on by default).
 - Claude is never added as a co-author: Claude Code is set not to add `Co-Authored-By` or session links, and a global git `commit-msg` hook removes those lines from any commit (each repository's own hooks still run). Not in repositories that set their own `core.hooksPath` (e.g. husky): there git uses only theirs. It is not added at all when your global git config already sets another `core.hooksPath` (the installer warns).
 - At the end the installer lists the MCP servers that still need a sign-in (run `/mcp` in Claude).
 
+**pi** (in the checklist, on by default): [pi](https://pi.dev), a minimal terminal coding agent that works with many models (Claude, GPT, Gemini, local ones). Installed from npm (`@mariozechner/pi-coding-agent`, needs Node.js 20.6+) in `~/.local/opt/pi` and linked as `~/.local/bin/pi`, kept at the latest release. Run `pi`, then `/login` to use a subscription (Claude Pro / Max, ChatGPT, GitHub Copilot, ...), or set an API key such as `ANTHROPIC_API_KEY`. Its settings are in `~/.pi/agent`.
+
 ## Options
 
 Set them before `bash`, e.g. `curl -fsSL seanyeh77.github.io/dotfiles | DOTFILES_ASK=1 bash`.
@@ -58,6 +60,7 @@ Set them before `bash`, e.g. `curl -fsSL seanyeh77.github.io/dotfiles | DOTFILES
 | --- | --- |
 | `DOTFILES_ASK=1` | Show the checklist again |
 | `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `CLAUDE_NTFY`, `INSTALL_GH` | Preset the choices (`1` or `0`) |
+| `INSTALL_PI` | pi (`1` or `0`) |
 | `INSTALL_TAILSCALE`, `TAILSCALE_SSH` | Tailscale and Tailscale SSH (`1` or `0`) |
 | `TAILSCALE_LOGIN_SERVER=URL` | Headscale server (`tailscale` or empty: Tailscale itself) |
 | `TAILSCALE_AUTHKEY=KEY` | Connect with a pre-auth key, no browser (not saved) |
