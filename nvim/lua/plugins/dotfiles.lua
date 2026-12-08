@@ -1,6 +1,5 @@
 local uname = vim.uv.os_uname()
 local is_linux_arm64 = uname.sysname == "Linux" and (uname.machine == "aarch64" or uname.machine == "arm64")
-local is_musl = vim.fn.filereadable("/etc/alpine-release") == 1
 local function system_bin(name)
   local path = vim.fn.exepath(name)
   return path ~= "" and not path:find("/mason/", 1, true)
@@ -40,10 +39,6 @@ return {
       if opts.servers.marksman ~= nil and opts.servers.marksman ~= false then
         local m = opts.servers.marksman == true and {} or opts.servers.marksman
         m.cmd_env = vim.tbl_extend("force", m.cmd_env or {}, { DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = "1" })
-        if is_musl then
-          m.mason = false
-          m.enabled = system_bin("marksman")
-        end
         opts.servers.marksman = m
       end
       local clangd = opts.servers.clangd
@@ -51,17 +46,10 @@ return {
         clangd = clangd == true and {} or clangd
         if system_bin("clangd") then
           clangd.mason = false
-        elseif is_linux_arm64 or is_musl then
+        elseif is_linux_arm64 then
           clangd.enabled = false -- no clangd available on this machine
         end
         opts.servers.clangd = clangd
-      end
-      if is_musl then
-        local lua_ls = opts.servers.lua_ls
-        lua_ls = (lua_ls == true or lua_ls == nil) and {} or lua_ls
-        lua_ls.mason = false
-        lua_ls.enabled = system_bin("lua-language-server")
-        opts.servers.lua_ls = lua_ls
       end
     end,
   },
@@ -71,9 +59,7 @@ return {
       opts.PATH = "append"
       opts.ensure_installed = opts.ensure_installed or {}
       opts.ensure_installed = vim.tbl_filter(function(name) return name ~= "codelldb" end, opts.ensure_installed)
-      vim.list_extend(opts.ensure_installed, { "typescript-language-server" })
-      table.insert(opts.ensure_installed, "nginx-config-formatter")
-      if not is_musl then table.insert(opts.ensure_installed, "rust-analyzer") end
+      vim.list_extend(opts.ensure_installed, { "typescript-language-server", "nginx-config-formatter", "rust-analyzer" })
       _G.DOTFILES.mason_tools = vim.deepcopy(opts.ensure_installed)
       if vim.env.DOTFILES_HEADLESS_INSTALL == "1" then
         opts.ensure_installed = {}

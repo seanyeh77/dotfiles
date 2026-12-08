@@ -12,7 +12,7 @@ end
 check("startup: no errors", #errs == 0, table.concat(errs, " | "))
 check("LazyVim loaded", _G.LazyVim ~= nil)
 local home = vim.env.HOME
-if vim.uv.os_uname().sysname == "Linux" and vim.fn.filereadable("/etc/alpine-release") == 0 then
+if vim.uv.os_uname().sysname == "Linux" then
   local nvim_path = vim.uv.fs_realpath(vim.v.progpath) or vim.v.progpath
   check("nvim from ~/.local", vim.startswith(nvim_path, home .. "/"), nvim_path)
   local ts = vim.fn.exepath("tree-sitter")

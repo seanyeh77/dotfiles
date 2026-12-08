@@ -242,16 +242,14 @@ PM=""
 case "$OS" in
   Darwin) PM=brew ;;
   Linux)
-    for p in apt-get dnf yum pacman zypper apk; do has "$p" && { PM=$p; break; }; done
-    [ -n "$PM" ] || die "No supported package manager (apt/dnf/yum/pacman/zypper/apk)" ;;
+    [ -z "${TERMUX_VERSION:-}" ] && [ ! -f /etc/alpine-release ] || die "Termux and Alpine are not supported"
+    for p in apt-get dnf yum pacman zypper; do has "$p" && { PM=$p; break; }; done
+    [ -n "$PM" ] || die "No supported package manager (apt/dnf/yum/pacman/zypper)" ;;
   MINGW*|MSYS*|CYGWIN*) die "Windows native is not supported, please use WSL: wsl --install" ;;
   *) die "Unsupported OS: $OS" ;;
 esac
 grep -qi microsoft /proc/version 2>/dev/null && IS_WSL=1 || IS_WSL=0
-IS_TERMUX=0
-if [ -n "${TERMUX_VERSION:-}" ]; then IS_TERMUX=1; else case "${PREFIX:-}" in *com.termux*) IS_TERMUX=1 ;; esac; fi
-if [ "$IS_TERMUX" = 1 ]; then OS_NAME="Android (Termux)"
-elif [ "$OS" = Darwin ]; then OS_NAME="macOS $(sw_vers -productVersion 2>/dev/null || true)"
+if [ "$OS" = Darwin ]; then OS_NAME="macOS $(sw_vers -productVersion 2>/dev/null || true)"
 else OS_NAME="$( (. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-${NAME:-Linux}}") || echo Linux)"
      [ "$IS_WSL" = 1 ] && OS_NAME="$OS_NAME, WSL"; fi
 if [ "$UI" = 1 ]; then
@@ -259,16 +257,15 @@ if [ "$UI" = 1 ]; then
   printf '  %s%s %s %s %s %s %s%s\n\n' "$D" "$OS_NAME" "$S_DOT" "$ARCH" "$S_DOT" "$(id -un)" "($PM)" "$N" >&3
 fi
 printf '==> OS: %s (%s)  Arch: %s  WSL: %s\n' "$OS_NAME" "$PM" "$ARCH" "$IS_WSL"
-USE_PM=0
-if [ "$PM" = brew ] || [ "$PM" = apk ] || [ "$IS_TERMUX" = 1 ]; then USE_PM=1; fi
+USE_PM=0; [ "$PM" = brew ] && USE_PM=1 # tools from Homebrew on macOS, else in ~
 if [ -n "$DOTFILES_DIR" ] && [ ! -f "$DOTFILES_DIR/nvim/init.lua" ]; then
   die "DOTFILES_DIR=$DOTFILES_DIR is not a checkout of the dotfiles repo (no nvim/init.lua there)"
 fi
 
 # ---------- Who can change the system ----------
 SUDO_OK=0
-if [ "$(id -u)" -eq 0 ] || [ "$IS_TERMUX" = 1 ]; then
-  sudo() { "$@"; }; SUDO_OK=1 # root, or Termux where packages belong to the user
+if [ "$(id -u)" -eq 0 ]; then
+  sudo() { "$@"; }; SUDO_OK=1
 elif [ "$PM" = brew ]; then
   SUDO_OK=1 # Homebrew does not use sudo (the ~/.npm and old-link fixes do: not with NO_SUDO=1)
 elif [ "${NO_SUDO:-0}" != 1 ] && has sudo; then
@@ -299,8 +296,7 @@ ALL_PLUGINS=""; for e in "${CLAUDE_WORKFLOW_PLUGINS[@]}"; do ALL_PLUGINS="$ALL_P
 ALL_PLUGINS="${ALL_PLUGINS# }"
 in_docker_group() { id -nG "$(id -un)" 2>/dev/null | tr ' ' '\n' | grep -x docker >/dev/null; }
 DOCKER_TODO="" # install | group | empty: what Docker would need here
-if [ "$IS_TERMUX" = 1 ]; then :            # Android: no kernel support for containers
-elif ! has docker; then DOCKER_TODO=install
+if ! has docker; then DOCKER_TODO=install
 elif [ "$OS" = Linux ] && [ "$(id -u)" -ne 0 ] && ! in_docker_group; then DOCKER_TODO=group
 fi
 DOCKER_BLOCKED=0
@@ -329,7 +325,7 @@ TERM_OFFER=""
 FONT_OFFER=0
 if [ "$OS" = Darwin ]; then
   [ -n "$TERM_OFFER" ] && FONT_OFFER=1
-elif [ "$IS_WSL" = 0 ] && [ "$IS_TERMUX" = 0 ] && [ -z "${SSH_CONNECTION:-}" ] \
+elif [ "$IS_WSL" = 0 ] && [ -z "${SSH_CONNECTION:-}" ] \
      && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${XDG_CURRENT_DESKTOP:-}" ]; }; then
   FONT_OFFER=1
 fi
@@ -355,7 +351,7 @@ fi
 [ -n "$TERM_OFFER" ] && [ -z "${SETUP_TERMINAL:-}" ] && OPEN=1
 [ "$FONT_OFFER" = 1 ] && [ -z "${INSTALL_FONT:-}" ] && OPEN=1
 for k in SETUP_SSH INSTALL_GH INSTALL_PI; do [ -n "${!k:-}" ] || OPEN=1; done
-[ "$IS_TERMUX" = 0 ] && [ -z "${INSTALL_TAILSCALE:-}" ] && OPEN=1
+[ -z "${INSTALL_TAILSCALE:-}" ] && OPEN=1
 if [ -z "${CLAUDE_NTFY:-}" ] && grep -qs '^NTFY_TOPIC=..*' "$STATE_DIR/ntfy"; then CLAUDE_NTFY=1; fi
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${CLAUDE_NTFY:-}" ] && OPEN=1
 M_ID=(); M_LABEL=(); M_DESC=(); M_KIND=(); M_ON=()
@@ -443,13 +439,11 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   [ "$FONT_OFFER" = 1 ] && m_add font "JetBrainsMono Nerd Font" "the icons in nvim and tmux" main "${INSTALL_FONT:-1}"
   m_add ssh "SSH tools" "ssh runs tssh: tsz / trz file transfer, host menu, tsshd" main "${SETUP_SSH:-1}"
   m_add gh "GitHub CLI (gh)" "pull requests, issues and Actions from the terminal; sign in at the end" main "${INSTALL_GH:-1}"
-  if [ "$IS_TERMUX" = 0 ]; then
-    d="VPN to your tailnet, on Tailscale or your own Headscale; connect at the end"
-    [ -n "$TSC_CLI" ] && d="connect this machine to Tailscale or your Headscale (installed)"
-    [ "$TSC_MODE" = user ] && d="no sudo: runs as you, in ~; reach the tailnet with tsproxy"
-    m_add tailscale "Tailscale" "$d" main "${INSTALL_TAILSCALE:-0}"
-    m_add tailscale-ssh "Tailscale SSH (--ssh)" "others on the tailnet ssh in, access set by its ACLs" sub "${TAILSCALE_SSH:-0}"
-  fi
+  d="VPN to your tailnet, on Tailscale or your own Headscale; connect at the end"
+  [ -n "$TSC_CLI" ] && d="connect this machine to Tailscale or your Headscale (installed)"
+  [ "$TSC_MODE" = user ] && d="no sudo: runs as you, in ~; reach the tailnet with tsproxy"
+  m_add tailscale "Tailscale" "$d" main "${INSTALL_TAILSCALE:-0}"
+  m_add tailscale-ssh "Tailscale SSH (--ssh)" "others on the tailnet ssh in, access set by its ACLs" sub "${TAILSCALE_SSH:-0}"
   m_run
   INSTALL_CLAUDE="$(m_value claude)"
   CLAUDE_PLUGINS=""
@@ -474,7 +468,6 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
 fi
 : "${INSTALL_CLAUDE:=0}" "${INSTALL_DOCKER:=0}" "${SETUP_TERMINAL:=1}" "${INSTALL_FONT:=1}" "${SETUP_SSH:=1}" \
   "${INSTALL_GH:=1}" "${INSTALL_PI:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}"
-[ "$IS_TERMUX" = 0 ] || INSTALL_TAILSCALE=0
 if [ "$INSTALL_CLAUDE" = 1 ]; then CLAUDE_PLUGINS="${CLAUDE_PLUGINS-$ALL_PLUGINS}"; else CLAUDE_PLUGINS=""; fi
 if [ -z "${CLAUDE_NTFY:-}" ]; then CLAUDE_NTFY=0; [ -z "${NTFY_TOPIC:-}" ] || CLAUDE_NTFY=1; fi
 [ "$INSTALL_CLAUDE" = 1 ] || CLAUDE_NTFY=0
@@ -570,27 +563,15 @@ case "$PM" in
            OS_OPT=(tree-sitter-cli:tree-sitter lazygit fzf imagemagick:magick ghostscript:gs iproute2mac:ip)
            [ "$SETUP_SSH" = 1 ] && OS_OPT+=(trzsz-go:trzsz trzsz-ssh:tssh tsshd) ;;
   apt-get) OS_REQ=(git curl unzip tar gzip xz-utils:xz findutils:find tmux ripgrep:rg build-essential)
-           if [ "$IS_TERMUX" = 1 ]; then
-             OS_REQ=(git curl unzip tar gzip xz-utils:xz findutils:find tmux ripgrep:rg build-essential perl
-                     neovim:nvim nodejs-lts:node tree-sitter python:python3 uv)
-             OS_OPT=(fd lua-language-server lazygit fzf wget)
-           else
-             OS_OPT=(fd-find:fdfind clangd xclip perl wget imagemagick ghostscript:gs)
-           fi ;;
+           OS_OPT=(fd-find:fdfind clangd xclip perl wget imagemagick ghostscript:gs) ;;
   dnf|yum) OS_REQ=(git curl unzip tar gzip xz findutils:find tmux gcc gcc-c++:g++ make)
            OS_OPT=(ripgrep:rg fd-find:fd clang-tools-extra:clangd xclip perl wget ImageMagick:magick ghostscript:gs) ;;
   pacman)  OS_REQ=(git curl unzip tar gzip xz findutils:find tmux ripgrep:rg base-devel)
            OS_OPT=(fd clang:clangd xclip perl wget imagemagick:magick ghostscript:gs) ;;
   zypper)  OS_REQ=(git curl unzip tar gzip xz findutils:find tmux ripgrep:rg gcc gcc-c++:g++ make)
            OS_OPT=(fd clang-tools:clangd xclip perl wget ImageMagick:magick ghostscript:gs) ;;
-  apk)     OS_REQ=(bash git curl unzip tar gzip xz findutils:find tmux perl ripgrep:rg build-base neovim:nvim nodejs:node npm)
-           OS_OPT=(fd clang-extra-tools:clangd lua-language-server tree-sitter-cli:tree-sitter lazygit fzf xclip wget imagemagick:magick ghostscript:gs) ;;
 esac
-[ "$PM" = apk ] && [ "$INSTALL_CLAUDE" = 1 ] && OS_REQ+=(libgcc libstdc++)
-if [ "$INSTALL_GH" = 1 ]; then
-  case "$PM" in brew) OS_OPT+=(gh) ;; apk) OS_OPT+=(github-cli:gh) ;; esac
-  [ "${IS_TERMUX:-0}" = 1 ] && OS_OPT+=(gh)
-fi
+[ "$PM" = brew ] && [ "$INSTALL_GH" = 1 ] && OS_OPT+=(gh)
 BREW_LIST=""
 if [ "$PM" = brew ] && has brew; then BREW_LIST=" $(brew list --formula -1 2>/dev/null | tr '\n' ' ' || true) "; fi
 pkg_installed() { # pkg_installed PACKAGE
@@ -601,7 +582,6 @@ pkg_installed() { # pkg_installed PACKAGE
              case "$s" in *" installed") return 0 ;; esac; return 1 ;;
     dnf|yum|zypper) rpm -q --whatprovides "$1" >/dev/null 2>&1 ;;
     pacman)  pacman -Q "$1" >/dev/null 2>&1 || pacman -Qg "$1" >/dev/null 2>&1 ;;
-    apk)     apk info -e "$1" >/dev/null 2>&1 ;;
   esac
 }
 spec_installed() { # spec_installed PACKAGE[:COMMAND]
@@ -622,7 +602,6 @@ pkg_version() { # pkg_version PACKAGE: version the package manager would install
              v="$(printf '%s\n' "$v" | awk 'NF >= 2 && $2 ~ /^[0-9]/ {x = $2} END {print x}')" ;;
     pacman)  v="$(pacman -Si "$1" 2>/dev/null || true)"; v="$(printf '%s\n' "$v" | awk -F': *' '/^Version/ {print $2}')" ;;
     zypper)  v="$(zypper -q --non-interactive info "$1" </dev/null 2>/dev/null || true)"; v="$(printf '%s\n' "$v" | awk -F': *' '/^Version/ {print $2}')" ;;
-    apk)     v="$(apk search -x "$1" 2>/dev/null || true)"; v="${v%%$'\n'*}"; v="${v#"$1"-}" ;;
   esac
   [ "$v" = "(none)" ] && v=""
   printf '%s' "${v%%$'\n'*}"
@@ -634,7 +613,6 @@ pkg_installed_version() { # pkg_installed_version PACKAGE
     apt-get) v="$(dpkg-query -W -f='${Version}' "$1" 2>/dev/null || true)" ;;
     dnf|yum|zypper) v="$(rpm -q --qf '%{VERSION}-%{RELEASE}\n' --whatprovides "$1" 2>/dev/null || true)" ;;
     pacman)  v="$(pacman -Q "$1" 2>/dev/null || true)"; v="${v##* }" ;;
-    apk)     v="$(apk info -e -v "$1" 2>/dev/null || true)"; v="${v#"$1"-}" ;;
   esac
   printf '%s' "${v%%$'\n'*}"
 }
@@ -662,7 +640,6 @@ if [ "$NEED_OS" = 1 ] && [ "$(id -u)" -eq 0 ]; then
   case "$PM" in
     apt-get) with_timeout 180 apt-get update -qq </dev/null >/dev/null 2>&1 && INDEX_FRESH=1 ;;
     zypper)  with_timeout 180 zypper --non-interactive -q refresh </dev/null >/dev/null 2>&1 && INDEX_FRESH=1 ;;
-    apk)     with_timeout 180 apk update -q </dev/null >/dev/null 2>&1 && INDEX_FRESH=1 ;;
   esac # (failed: refreshed again with the others, in the plan)
 fi
 NEED_SYS="$NEED_OS"
@@ -787,10 +764,8 @@ if [ "$USE_PM" = 0 ]; then
   [ "$INSTALL_GH" = 1 ] && lookup gh "GitHub CLI" gh_latest cli/cli
   lookup fzf "fzf" gh_latest junegunn/fzf
 fi
-if [ "$IS_TERMUX" = 0 ]; then
-  lookup uv "uv" gh_latest astral-sh/uv
-  if [ -z "${PYTHON_VERSION:-}" ] && has uv; then lookup python "Python" lk_python; fi
-fi
+lookup uv "uv" gh_latest astral-sh/uv
+if [ -z "${PYTHON_VERSION:-}" ] && has uv; then lookup python "Python" lk_python; fi
 lk_tailscale() { # the version of Tailscale's static build for this machine
   fetch_quiet "https://pkgs.tailscale.com/stable/?mode=json" | grep -o "tailscale_[0-9.]*_${ARCH}\.tgz" | head -n 1 | sed 's/^tailscale_//; s/_.*//'
 }
@@ -804,7 +779,7 @@ lookup dotfiles "dotfiles" lk_dotfiles
 if [ "$PM" != brew ] && [ "$SETUP_SSH" = 1 ]; then
   lookup tz_trzsz "trzsz" gh_latest trzsz/trzsz-go
   lookup tz_tssh "tssh" gh_latest trzsz/trzsz-ssh
-  [ "$IS_TERMUX" = 1 ] || lookup tz_tsshd "tsshd" gh_latest trzsz/tsshd
+  lookup tz_tsshd "tsshd" gh_latest trzsz/tsshd
 fi
 lk_pi() { # latest version of pi on npm
   fetch_quiet "https://registry.npmjs.org/@mariozechner%2Fpi-coding-agent/latest" | grep -o '"version": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
@@ -862,14 +837,12 @@ fi
 UV_CUR=""; [ -x "$LOCAL_BIN/uv" ] && UV_CUR="$("$LOCAL_BIN/uv" --version 2>/dev/null | awk '{print $2}' || true)"
 UV_LATEST="$(lookup_result uv)"
 NEED_UV=0; outdated "$UV_CUR" "$UV_LATEST" && NEED_UV=1
-[ "$IS_TERMUX" = 1 ] && NEED_UV=0 # from Termux's packages
 TZ_TOOLS=("trzsz|trzsz/trzsz-go|trzsz|trz tsz trzsz" "tssh|trzsz/trzsz-ssh|tssh|tssh" "tsshd|trzsz/tsshd|tsshd|tsshd")
 TZ_CUR=(); TZ_LATEST=(); TZ_NEED=()
 for i in "${!TZ_TOOLS[@]}"; do
   IFS='|' read -r nm _ _ bins <<< "${TZ_TOOLS[$i]}"
   TZ_CUR[$i]=""; TZ_LATEST[$i]=""; TZ_NEED[$i]=0
   [ "$PM" != brew ] && [ "$SETUP_SSH" = 1 ] || continue
-  [ "$nm" = tsshd ] && [ "$IS_TERMUX" = 1 ] && continue # no Android build
   b="${bins##* }"
   if [ -x "$LOCAL_BIN/$b" ]; then
     v="$("$LOCAL_BIN/$b" --version 2>&1 || true)"
@@ -880,7 +853,7 @@ for i in "${!TZ_TOOLS[@]}"; do
 done
 SSH_CFG="$HOME/.ssh/config"
 NEED_SSHCFG=0
-if [ "$SETUP_SSH" = 1 ] && [ "$IS_TERMUX" = 0 ] && ! grep -qs 'TsshdPath' "$SSH_CFG"; then NEED_SSHCFG=1; fi
+if [ "$SETUP_SSH" = 1 ] && ! grep -qs 'TsshdPath' "$SSH_CFG"; then NEED_SSHCFG=1; fi
 PY_CUR=""; [ -x "$LOCAL_BIN/python3" ] && PY_CUR="$("$LOCAL_BIN/python3" --version 2>/dev/null | awk '{print $2}' || true)"
 PY_LATEST=""
 if [ -n "${PYTHON_VERSION:-}" ]; then PY_LATEST="$PYTHON_VERSION"; else PY_LATEST="$(lookup_result python)"; fi
@@ -888,7 +861,6 @@ NEED_PY=0
 if [ -z "$PY_CUR" ]; then NEED_PY=1
 elif [ -n "${PYTHON_VERSION:-}" ]; then case "$PY_CUR" in "$PYTHON_VERSION"|"$PYTHON_VERSION".*) ;; *) NEED_PY=1 ;; esac
 elif outdated "$PY_CUR" "$PY_LATEST"; then NEED_PY=1; fi
-[ "$IS_TERMUX" = 1 ] && NEED_PY=0 # from Termux's packages (uv cannot download Python for Android)
 DF_CUR="$(cat "$STATE_DIR/version" 2>/dev/null || true)"; DF_LATEST="$(lookup_result dotfiles)"
 DF_CUR="${DF_CUR:0:7}"; DF_LATEST="${DF_LATEST:0:7}"
 NEED_DOTFILES=0; outdated "$DF_CUR" "$DF_LATEST" && NEED_DOTFILES=1
@@ -943,7 +915,6 @@ case "$PM" in
   brew)    PM_CMD="brew install" ;;
   apt-get) PM_CMD="apt-get install" ;;
   pacman)  PM_CMD="pacman -Syu" ;;
-  apk)     PM_CMD="apk add" ;;
   *)       PM_CMD="$PM install" ;;
 esac
 BREW_INFO=""
@@ -956,7 +927,6 @@ if [ "$NEED_OS" = 1 ]; then
     case "$PM" in
       apt-get) sys_plan "package index" "apt-get update (refresh only, nothing upgraded)" ;;
       zypper)  sys_plan "package index" "zypper refresh (refresh only, nothing upgraded)" ;;
-      apk)     sys_plan "package index" "apk update (refresh only, nothing upgraded)" ;;
       brew)    [ "$NEED_BREW" = 0 ] && sys_plan "package index" "brew update (refreshes Homebrew itself, nothing upgraded)" ;;
     esac
   fi
@@ -971,7 +941,6 @@ case "$PM" in
            else DOCKER_HOW="Docker Engine + Compose, from download.docker.com (docker-ce repo)"; fi ;;
   pacman)  DOCKER_HOW="Docker Engine + Compose, pacman -Syu docker docker-compose docker-buildx" ;;
   zypper)  DOCKER_HOW="Docker Engine + Compose, zypper install docker docker-compose" ;;
-  apk)     DOCKER_HOW="Docker Engine + Compose, apk add docker docker-cli-compose" ;;
 esac
 NEED_DOCKER=0; NEED_DOCKER_GROUP=0
 if [ "$DOCKER_TODO" = install ]; then
@@ -990,7 +959,7 @@ if [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TSC_MODE" = user ]; then
 elif [ "$INSTALL_TAILSCALE" = 1 ] && [ -z "$TSC_CLI" ]; then
   case "$PM" in
     brew)       TSC_HOW="brew install tailscale, tailscaled started at boot (sudo brew services)" ;;
-    pacman|apk) TSC_HOW="$PM_CMD tailscale, tailscaled started at boot" ;;
+    pacman)     TSC_HOW="$PM_CMD tailscale, tailscaled started at boot" ;;
     *)          TSC_HOW="from pkgs.tailscale.com (tailscale.com/install.sh), tailscaled started at boot" ;;
   esac
   NEED_TSC=1; NEED_SYS=1; sys_plan "Tailscale" "new, $TSC_HOW"
@@ -1134,11 +1103,10 @@ plan_rows() {
     printf '    %s %-*s  %s%s%*s%s  %s%s%s\n' "${SY[$i]}" "$wn" "${NA[$i]}" "$B" "${VE[$i]}" $((wv - ${#VE[$i]})) "" "$N" "$D" "$rest" "$N" >&3
   done
 }
-SYS_WHO="for every user"; [ "$IS_TERMUX" = 1 ] && SYS_WHO="Termux's packages"
+SYS_WHO="for every user"
 case "$SUDO_OK" in
   0) SYS_HOW="no sudo here: not changed, ask an admin" ;;
-  1) if [ "$IS_TERMUX" = 1 ]; then SYS_HOW="no sudo needed"
-     elif [ "$PM" = brew ]; then
+  1) if [ "$PM" = brew ]; then
        SYS_HOW="Homebrew"
        if [ "$NPM_FIX" = 1 ]; then
          if [ "${NO_SUDO:-0}" = 1 ]; then SYS_HOW="Homebrew; ~/.npm not changed (NO_SUDO=1)"
@@ -1201,7 +1169,6 @@ pm_add() { # pm_add PACKAGE...
     yum)     sudo yum install -y "$@" ;;
     pacman)  sudo pacman -Syu --noconfirm --needed "$@" ;; # Arch: no partial upgrades (-Sy without -u)
     zypper)  sudo zypper --non-interactive install "$@" ;;
-    apk)     sudo apk add "$@" ;;
   esac
 }
 if [ "$ARCH_UPG" = 1 ] && [ "$SUDO_OK" = 1 ]; then
@@ -1223,7 +1190,6 @@ if [ "$NEED_OS" = 1 ] && [ "$SUDO_OK" = 1 ]; then
     case "$PM" in
       apt-get) sudo apt-get update || true ;;
       zypper)  sudo zypper --non-interactive refresh || true ;;
-      apk)     sudo apk update || true ;;
       brew)    # started in the background before the plan (quietly: it lists every new formula)
                if [ -n "$BREW_UPD_PID" ]; then wait "$BREW_UPD_PID" 2>/dev/null || warn "brew update failed, installing with the current package list"
                else brew update --quiet >/dev/null 2>&1 || warn "brew update failed, installing with the current package list"; fi ;;
@@ -1236,7 +1202,6 @@ if [ "$NEED_OS" = 1 ] && [ "$SUDO_OK" = 1 ]; then
   step "Installing OS packages"
   if [ ${#MISS_REQ[@]} -gt 0 ]; then
     if ! pm_add "${MISS_REQ[@]}"; then
-      [ "$IS_TERMUX" = 1 ] && warn "Termux could not download packages: run termux-change-repo, pick another mirror, then run this again"
       die "could not install OS packages: ${MISS_REQ[*]}"
     fi
     for p in "${MISS_REQ[@]}"; do sys_did "$p $(pkg_installed_version "$p")"; done
@@ -1279,7 +1244,6 @@ if [ "$NEED_DOCKER" = 1 ] && [ "$SUDO_OK" = 1 ]; then
       fi ;;
     pacman) pm_add docker docker-compose docker-buildx > "$TMP/docker.log" 2>&1 && docker_ok=1 ;;
     zypper) pm_add docker docker-compose > "$TMP/docker.log" 2>&1 && docker_ok=1 ;;
-    apk)    pm_add docker docker-cli-compose > "$TMP/docker.log" 2>&1 && docker_ok=1 ;;
   esac
   hash -r
   if [ "$docker_ok" = 1 ]; then
@@ -1287,7 +1251,6 @@ if [ "$NEED_DOCKER" = 1 ] && [ "$SUDO_OK" = 1 ]; then
     sys_did "Docker${v:+ $v}"
     if [ "$OS" = Linux ]; then
       if [ -d /run/systemd/system ]; then sudo systemctl enable --now docker >/dev/null 2>&1 || warn "could not start Docker (systemctl status docker)"
-      elif [ "$PM" = apk ] && has rc-update; then { sudo rc-update add docker default && sudo rc-service docker start; } >/dev/null 2>&1 || true
       else DOCKER_NO_SERVICE=1; fi
     fi
   else
@@ -1313,7 +1276,7 @@ if [ "$NEED_TSC" = 1 ] && [ "$SUDO_OK" = 1 ]; then
   step "Installing Tailscale"
   tsc_ok=0
   case "$PM" in
-    brew|pacman|apk) pm_add tailscale > "$TMP/tailscale.log" 2>&1 && tsc_ok=1 ;;
+    brew|pacman) pm_add tailscale > "$TMP/tailscale.log" 2>&1 && tsc_ok=1 ;;
     *) # shellcheck disable=SC2024 # the log is written as this user, on purpose
        fetch_once https://tailscale.com/install.sh "$TMP/tailscale-install.sh" \
          && sudo sh "$TMP/tailscale-install.sh" > "$TMP/tailscale.log" 2>&1 && tsc_ok=1 ;;
@@ -1326,7 +1289,6 @@ if [ "$NEED_TSC" = 1 ] && [ "$SUDO_OK" = 1 ]; then
     if [ "$PM" = brew ]; then
       { [ "$BREW_SUDO_OFF" = 0 ] && on_screen sudo brew services start tailscale; } || TSC_NO_SERVICE=1
     elif [ -d /run/systemd/system ]; then sudo systemctl enable --now tailscaled >/dev/null 2>&1 || TSC_NO_SERVICE=1
-    elif [ "$PM" = apk ] && has rc-update; then { sudo rc-update add tailscale default && sudo rc-service tailscale start; } >/dev/null 2>&1 || TSC_NO_SERVICE=1
     else TSC_NO_SERVICE=1; fi
   else
     tail -n 15 "$TMP/tailscale.log" >&2 || true
@@ -1505,9 +1467,9 @@ job_node() {
   fi
 }
 job_ssh() {
-  # ---------- trzsz, tssh, tsshd (per user, Linux / Termux) ----------
+  # ---------- trzsz, tssh, tsshd (per user, Linux) ----------
   case "$ARCH" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; esac
-  o=linux; [ "$IS_TERMUX" = 1 ] && o=android
+  o=linux
   for i in "${!TZ_TOOLS[@]}"; do
     [ "${TZ_NEED[$i]}" = 1 ] || continue
     IFS='|' read -r nm repo proj bins <<< "${TZ_TOOLS[$i]}"
@@ -1881,13 +1843,13 @@ claude_setup_plugins() { # the official marketplace and the helpers for installi
     }
 }
 job_claude_plugins() {
-  if [ "$NEED_CLAUDE_ATTR" = 1 ] || [ "$NEED_CLAUDE_PUSH" = 1 ] || [ "$NEED_NTFY_HOOK" = 1 ] || [ "$PM" = apk ]; then
+  if [ "$NEED_CLAUDE_ATTR" = 1 ] || [ "$NEED_CLAUDE_PUSH" = 1 ] || [ "$NEED_NTFY_HOOK" = 1 ]; then
     mkdir -p "$HOME/.claude"
     NTFY_CMD=""; [ "$NEED_NTFY_HOOK" = 1 ] && [ "$CLAUDE_NTFY" = 1 ] && NTFY_CMD="\"$(command -v node || echo node)\" \"$NTFY_HOOK\""
     if ! has node; then
       failed "Claude settings (needs Node.js)"
     elif CLAUDE_SETTINGS="$CLAUDE_SETTINGS" PUSH="$NEED_CLAUDE_PUSH" NTFY="$([ "$NEED_NTFY_HOOK" = 1 ] && echo "$CLAUDE_NTFY")" \
-       NTFY_CMD="$NTFY_CMD" MUSL="$([ "$PM" = apk ] && echo 1 || echo 0)" node -e '
+       NTFY_CMD="$NTFY_CMD" node -e '
       const fs = require("fs"), f = process.env.CLAUDE_SETTINGS;
       let s = {};
       if (fs.existsSync(f)) s = JSON.parse(fs.readFileSync(f, "utf8") || "{}");
@@ -1913,7 +1875,6 @@ job_claude_plugins() {
         }
         if (!Object.keys(s.hooks).length) delete s.hooks;
       }
-      if (process.env.MUSL === "1") { s.env = s.env || {}; if (s.env.USE_BUILTIN_RIPGREP === undefined) s.env.USE_BUILTIN_RIPGREP = "0"; }
       fs.writeFileSync(f, JSON.stringify(s, null, 2) + "\n");
     '; then
       [ "$NEED_CLAUDE_ATTR" = 1 ] && did "Claude settings: no co-author or session link in commits and PRs"
