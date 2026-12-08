@@ -10,7 +10,7 @@ Neovim ([LazyVim](https://www.lazyvim.org)) and tmux ([Oh my tmux!](https://gith
 curl -fsSL seanyeh77.github.io/dotfiles | bash
 ```
 
-1. **Choose**: a checklist of the optional parts (Claude Code and its plugins, Docker, terminal setup, Nerd Font, SSH tools, GitHub CLI). `↑↓` move, `Space` toggles, `Enter` continues. Your choices are remembered.
+1. **Choose**: a checklist of the optional parts (Claude Code and its plugins, Docker, terminal setup, Nerd Font, SSH tools, GitHub CLI, Tailscale). `↑↓` move, `Space` toggles, `Enter` continues. Your choices are remembered.
 2. **Plan**: what will be installed or updated, with versions, split into system changes (sudo) and your own `~`. One key press to confirm.
 3. **Install**: one line per step with a spinner; independent downloads (Neovim, Node.js, uv and Python, lazygit, GitHub CLI, SSH tools, fonts, Claude Code) run in parallel, as do the LSP servers (16 at a time), the treesitter parsers and Claude's plugins; on macOS, `brew update` runs while you read the plan. The commands' output goes to `~/.local/state/dotfiles/install.log`. Before anything is downloaded it checks the free space (a first install takes about 2 GB in `~`) and stops with a message when there is too little; if it stops on an error it did not report, it says so and shows the space left, since a full disk or quota is the usual cause.
 4. **Summary**: what changed, what failed and why, and the next steps.
@@ -21,6 +21,7 @@ No copy of this repo stays behind: the files are copied into place (`~/.config/n
 
 - **System** (sudo, every user): only missing OS packages such as git, tmux, compilers and ripgrep; installed ones are never upgraded (on Arch, where installing on a system that is not up to date is unsupported, `pacman -Syu` upgrades the system first; the plan says so). Without sudo rights this step is skipped.
 - **Docker** (optional, off by default): Docker Desktop on macOS, Docker Engine with Compose on Linux, and you are added to the `docker` group so it runs without sudo (log in again first). Only offered when you have sudo; if Docker is already there, only the group is offered.
+- **Tailscale** (optional, off by default): installs Tailscale (Tailscale's package repository on Linux, Homebrew's `tailscale` with `tailscaled` as a service on macOS) and connects at the end. The first run asks for the control server: Enter for Tailscale itself, or the URL of your own [Headscale](https://headscale.net) (`--login-server`); it is kept in `~/.config/dotfiles/tailscale`. Connecting prints a URL to open (on Headscale, a page with the command its admin runs to register the machine) and waits up to 10 minutes; with `TAILSCALE_AUTHKEY=...` (a pre-auth key, never saved) it connects without a browser, also without a terminal. **Tailscale SSH** (`--ssh`, a sub-option, off by default) lets machines on the tailnet ssh in as its ACLs allow, without keys (Headscale needs an `ssh` section in its policy). On Linux you become Tailscale's operator, so `tailscale up`, `down` and `status` need no sudo afterwards. When already connected, a rerun only switches Tailscale SSH on or off; to change servers, `tailscale logout` first. Needs sudo, like Docker.
 - **Only you** (`~`, no sudo): Neovim, Node.js LTS, tree-sitter, [uv](https://docs.astral.sh/uv/), Python, lazygit, the [GitHub CLI](https://cli.github.com) (`gh`, in the checklist; at the end the installer offers `gh auth login` if you are not signed in; over ssh `GLAMOUR_STYLE=dark` is set so gh's prompts are not broken by the terminal's late reply to its colour query), [fzf](https://github.com/junegunn/fzf), nvim plugins, LSP servers and Claude Code, kept at the latest release.
 - **OS**: macOS, Debian, Ubuntu, Fedora, RHEL, Arch, openSUSE, Alpine, WSL and Termux, on amd64 or arm64.
 
@@ -55,6 +56,9 @@ Set them before `bash`, e.g. `curl -fsSL seanyeh77.github.io/dotfiles | DOTFILES
 | --- | --- |
 | `DOTFILES_ASK=1` | Show the checklist again |
 | `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `CLAUDE_NTFY`, `INSTALL_GH` | Preset the choices (`1` or `0`) |
+| `INSTALL_TAILSCALE`, `TAILSCALE_SSH` | Tailscale and Tailscale SSH (`1` or `0`) |
+| `TAILSCALE_LOGIN_SERVER=URL` | Headscale server (`tailscale` or empty: Tailscale itself) |
+| `TAILSCALE_AUTHKEY=KEY` | Connect with a pre-auth key, no browser (not saved) |
 | `NTFY_URL`, `NTFY_TOPIC`, `NTFY_TOKEN` | ntfy settings without being asked (e.g. `NTFY_TOPIC=... CLAUDE_NTFY=1`) |
 | `ASSUME_YES=1` | Do not ask before installing |
 | `DOTFILES_PLAIN=1` | No spinner: every command's output on screen |
