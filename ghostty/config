@@ -1,10 +1,6 @@
-# Ghostty config (https://ghostty.org/docs/config), copied to ~/.config/ghostty/config by install.sh.
-# Matches nvim and tmux: Catppuccin Mocha, JetBrainsMono Nerd Font. Reload with Cmd-Shift-,
-
 font-family = JetBrainsMono Nerd Font
 font-size = 14
 
-# Catppuccin Mocha
 background = #1e1e2e
 foreground = #cdd6f4
 cursor-color = #f5e0dc
@@ -28,18 +24,11 @@ palette = 13=#f5c2e7
 palette = 14=#94e2d5
 palette = 15=#a6adc8
 
-# Left Option works as Alt in nvim and tmux; right Option still types special characters
 macos-option-as-alt = left
 
-# Programs (tmux, nvim over SSH) may set the clipboard; reading it asks first
 clipboard-write = allow
 clipboard-read = ask
 
-# Over SSH: present TERM=xterm-256color, which every server knows (colour prompts, Ctrl-L), and
-# pass COLORTERM / TERM_PROGRAM; locally TERM stays xterm-ghostty. No terminfo is installed on
-# servers (ssh-terminfo would keep xterm-ghostty there, which e.g. Debian's bashrc does not colour).
-# sudo: keeps TERMINFO for commands run with sudo, which otherwise do not know xterm-ghostty
-# ("Error opening terminal: xterm-ghostty" from sudo mtr, sudo htop, ...)
 shell-integration-features = ssh-env,no-ssh-terminfo,sudo
 
 window-padding-x = 6

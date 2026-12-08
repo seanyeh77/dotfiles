@@ -1,18 +1,5 @@
 #!/bin/sh
-# dotfiles: Tailscale in userspace mode (installed by install.sh as ~/.local/bin/tailscale on a
-# machine where you have no sudo). tailscaled runs as you, without root and without a network
-# device, so:
-#   - other machines on the tailnet reach this one (ssh, Tailscale SSH, a port you serve);
-#   - programs here reach the tailnet only through tailscaled's proxy: `tsproxy CMD ...` runs CMD
-#     with it (`tsproxy ssh HOST`, `tsproxy curl http://HOST:8080`).
-# `tailscale ...` starts tailscaled when it is not running, then runs the real tailscale CLI.
-#   tailscale daemon start | stop | restart | status | log
-# A new shell starts tailscaled again after a reboot (shell/env.sh runs `tailscale daemon
-# autostart`), once this machine has signed in; `tailscale daemon stop` keeps it stopped until
-# `tailscale daemon start` (or any tailscale command).
-# Its state (this machine's identity) is in ~/.local/share/tailscale/<host>, so a home folder
-# shared by several machines keeps one identity per machine. The socket and pid file are in
-# /tmp/tailscale-<uid> (a short path: a socket path is limited to about 100 characters).
+# dotfiles: Tailscale in userspace mode (installed by install.sh as ~/.local/bin/tailscale; see the README)
 D="${XDG_DATA_HOME:-$HOME/.local/share}/tailscale"
 BIN="$D/bin"
 HOST="$(hostname -s 2>/dev/null || hostname 2>/dev/null || echo host)"
@@ -21,23 +8,18 @@ RUN="/tmp/tailscale-$(id -u)"
 SOCK="$RUN/tailscaled.sock"
 PIDF="$RUN/tailscaled.pid"
 LOG="$STATE/tailscaled.log"
-# The proxy's port is fixed per user (several users on one machine); TS_PROXY_PORT=PORT in
-# ~/.config/dotfiles/tailscale picks another
 PORT="$(sed -n 's/^TS_PROXY_PORT=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/tailscale" 2>/dev/null | tail -n 1)"
 [ -n "$PORT" ] || PORT=$((20000 + $(id -u) % 10000))
 PROXY="localhost:$PORT"
 
-# the pid is tailscaled's (not a reused pid, nor one that has exited)
 running() { p="$(cat "$PIDF" 2>/dev/null)" && [ -n "$p" ] && grep -qs tailscaled "/proc/$p/cmdline"; }
 start() {
   rm -f "$D/stopped-$HOST"
   running && return 0
   [ -x "$BIN/tailscaled" ] || { echo "tailscale: $BIN/tailscaled is missing (run the dotfiles installer again)" >&2; return 1; }
   ( umask 077; mkdir -p "$RUN" "$STATE" )
-  # /tmp is shared: never use a folder someone else made there
   [ -n "$(find "$RUN" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ] || { echo "tailscale: $RUN belongs to another user" >&2; return 1; }
   rm -f "$SOCK" # left by a tailscaled that did not exit cleanly (a reboot, a crash)
-  # SOCKS5 and HTTP proxy on the same port; setsid + nohup: it outlives this shell and its terminal
   if command -v setsid >/dev/null 2>&1; then set -- setsid; else set --; fi
   "$@" nohup "$BIN/tailscaled" --tun=userspace-networking --statedir="$STATE" --socket="$SOCK" \
     --socks5-server="$PROXY" --outbound-http-proxy-listen="$PROXY" >"$LOG" 2>&1 </dev/null &
@@ -57,7 +39,6 @@ case "${0##*/}" in
   tsproxy)
     [ $# -gt 0 ] || { echo "usage: tsproxy CMD ... (e.g. tsproxy ssh HOST, tsproxy curl http://HOST)" >&2; exit 2; }
     start || exit 1
-    # ssh does not read ALL_PROXY: its connection goes through `tailscale nc` instead
     pc="ProxyCommand=$BIN/tailscale --socket=$SOCK nc %h %p"
     case "$1" in
       ssh|scp|sftp) cmd="$1"; shift; exec "$cmd" -o "$pc" "$@" ;;
