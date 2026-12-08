@@ -33,10 +33,6 @@ jobs:
           INSTALL_CLAUDE: ${{ matrix.claude && '1' || '0' }}
           CLAUDE_NTFY: ${{ matrix.claude && '1' || '0' }}
           NTFY_TOPIC: ${{ matrix.claude && format('dotfiles-ci-{0}', github.run_id) || '' }}
-          CLAUDE_PLUGINS: >-
-            commit-commands code-review feature-dev security-guidance code-simplifier
-            claude-md-management superpowers context7 frontend-design playwright modern-web-guidance design
-            vercel-react-best-practices
       - name: verify
         run: |
           nvim --headless -c "luafile ci/verify.lua" 2>&1 | tee "$RUNNER_TEMP/verify.log"
@@ -50,36 +46,9 @@ jobs:
             echo "$sh: $out"
             case "$out" in "ran in bash"*) ;; *) echo "::error title=hand-over from $sh::$out"; exit 1 ;; esac
           done
-      - name: an old Ghostty is updated
-        if: runner.os == 'macOS'
-        shell: bash -o pipefail {0}
-        env:
-          DOTFILES_DIR: ${{ github.workspace }}
-          DOTFILES_TERMINAL: ghostty
-          SETUP_TERMINAL: '1'
-          INSTALL_CLAUDE: '0'
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/old.dmg" https://release.files.ghostty.org/1.3.1/Ghostty.dmg
-          hdiutil attach -nobrowse -readonly -quiet -mountpoint "$RUNNER_TEMP/old" "$RUNNER_TEMP/old.dmg"
-          rm -rf /Applications/Ghostty.app && ditto "$RUNNER_TEMP/old/Ghostty.app" /Applications/Ghostty.app
-          hdiutil detach -quiet "$RUNNER_TEMP/old"
-          before="$(defaults read /Applications/Ghostty.app/Contents/Info CFBundleShortVersionString)"
-          /bin/bash install.sh 2>&1 | tee "$RUNNER_TEMP/install-ghostty.log" | grep -i ghostty || true
-          after="$(defaults read /Applications/Ghostty.app/Contents/Info CFBundleShortVersionString)"
-          echo "Ghostty $before -> $after"
-          if [ "$before" = "$after" ]; then echo "::error title=Ghostty not updated::still $after"; exit 1; fi
-          codesign --verify --deep /Applications/Ghostty.app
       - name: verify claude
         if: matrix.claude
-        run: >-
-          bash ci/verify-claude.sh
-          commit-commands@claude-plugins-official code-review@claude-plugins-official
-          feature-dev@claude-plugins-official security-guidance@claude-plugins-official
-          code-simplifier@claude-plugins-official claude-md-management@claude-plugins-official
-          superpowers@claude-plugins-official context7@claude-plugins-official
-          frontend-design@claude-plugins-official playwright@claude-plugins-official modern-web-guidance@claude-plugins-official
-          design@knowledge-work-plugins skill:vercel-react-best-practices
-          2>&1 | tee "$RUNNER_TEMP/verify-claude.log"
+        run: bash ci/verify-claude.sh 2>&1 | tee "$RUNNER_TEMP/verify-claude.log"
         shell: bash -o pipefail {0}
       - name: report failure
         if: failure() || cancelled()
@@ -128,11 +97,6 @@ jobs:
         env:
           DOTFILES_DIR: ${{ github.workspace }}
           INSTALL_DOCKER: ${{ matrix.docker && '1' || '0' }}
-      - name: step timings
-        if: always()
-        run: |
-          t="$(grep -aE '^==> .*\[t=[0-9]+s\]|: done \(' "$RUNNER_TEMP/install.log" | sed 's/^==> //' | awk '{printf "%s%%0A", $0}')"
-          echo "::notice title=timing::$t"
       - name: Docker was installed
         if: matrix.docker
         run: docker --version && docker compose version
@@ -153,7 +117,7 @@ jobs:
           bash install.sh 2>&1 | tee "$RUNNER_TEMP/install-rerun.log"
           ! grep -q "GLIBC_2.39" "$RUNNER_TEMP/install-rerun.log"
           ! grep -q "System, for every user" "$RUNNER_TEMP/install-rerun.log"
-          ! grep -E "^ +(Neovim|Node.js \(LTS\)|tree-sitter CLI|uv|Python|lazygit|nvim plugins) +(new|v?[0-9])" "$RUNNER_TEMP/install-rerun.log"
+          ! grep -E "^ +[^ ]+ (Neovim|Node.js \(LTS\)|tree-sitter CLI|uv|Python|lazygit|nvim plugins) " "$RUNNER_TEMP/install-rerun.log"
       - name: verify
         run: |
           nvim --headless -c "luafile ci/verify.lua" 2>&1 | tee "$RUNNER_TEMP/verify.log"

@@ -18,28 +18,17 @@ for pair in pyright-lsp:pyright-langserver clangd-lsp:clangd typescript-lsp:type
   case "$list" in *"${pair%%:*}@claude-plugins-official"*) r=0 ;; *) r=1 ;; esac
   check "plugin ${pair%%:*}" $r
 done
-for p in "$@"; do
-  case "$p" in
-    skill:*)
-      n="${p#skill:}"
-      if [ -f "$HOME/.claude/skills/$n/SKILL.md" ]; then r=0; else r=1; fi
-      check "skill $n" $r ;;
-    *)
-      case "$list" in *"$p"*) r=0 ;; *) r=1 ;; esac
-      check "plugin $p" $r ;;
-  esac
-done
-node -e 'const s = require(process.env.HOME + "/.claude/settings.json");
-  const a = s.attribution || {};
-  process.exit(a.commit === "" && a.pr === "" && a.sessionUrl === false ? 0 : 1)'
-check "settings: no co-author attribution" $?
-node -e 'const s = require(process.env.HOME + "/.claude/settings.json");
-  process.exit(s.agentPushNotifEnabled === true && s.inputNeededNotifEnabled === true ? 0 : 1)'
-check "settings: phone notifications on" $?
-node -e 'const s = require(process.env.HOME + "/.claude/settings.json");
+# every plugin in install.sh's list (CI installs them all): name|marketplace or skill|description
+while IFS='|' read -r n src _; do
+  if [ "$src" = skill ]; then r=1; [ -f "$HOME/.claude/skills/$n/SKILL.md" ] && r=0; check "skill $n" "$r"
+  else case "$src" in official) m=claude-plugins-official ;; *) m="$src-plugins" ;; esac
+    case "$list" in *"$n@$m"*) check "plugin $n@$m" 0 ;; *) check "plugin $n@$m" 1 ;; esac; fi
+done < <(sed -n 's/^  "\([^"|]*|[^"|]*|[^"]*\)"$/\1/p' install.sh)
+read -r attr push ntfy < <(node -e 'const s = require(process.env.HOME + "/.claude/settings.json"), a = s.attribution || {};
   const has = (ev) => (s.hooks?.[ev] || []).some((g) => g.hooks.some((h) => h.command.includes("claude-ntfy.js")));
-  process.exit(has("Stop") && has("Notification") ? 0 : 1)'
-check "settings: ntfy hooks" $?
+  console.log([a.commit === "" && a.pr === "" && a.sessionUrl === false, s.agentPushNotifEnabled === true && s.inputNeededNotifEnabled === true,
+    has("Stop") && has("Notification")].map((ok) => (ok ? 0 : 1)).join(" "))')
+check "settings: no co-author attribution" "$attr"; check "settings: phone notifications on" "$push"; check "settings: ntfy hooks" "$ntfy"
 t="$(mktemp -d)"
 printf '#!/bin/sh\n{ printf "%%s\\n" "$@"; cat; } > "%s/args"\n' "$t" > "$t/curl"; chmod +x "$t/curl" # arguments, then the -K config from stdin
 echo '{"hook_event_name":"Notification","message":"Claude needs your permission to use Bash","cwd":"/tmp"}' \
