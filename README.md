@@ -10,7 +10,7 @@ Neovim ([LazyVim](https://www.lazyvim.org)) and tmux ([Oh my tmux!](https://gith
 curl -fsSL seanyeh77.github.io/dotfiles | bash
 ```
 
-1. **Choose** the optional parts in a checklist (`↑↓`, `Space`, `Enter`); the choices are remembered.
+1. **Choose** the optional parts in a checklist (`↑↓`, `Space`, `Enter`); the choices are remembered. Every question, sudo's password included, comes before anything is installed; only the GitHub sign-in waits for the end.
 2. **Plan**: what will be installed or updated, with versions, split into system changes (sudo) and your `~`. One key to confirm.
 3. **Install**: independent downloads, LSP servers, parsers and Claude's plugins run in parallel; the output goes to `~/.local/state/dotfiles/install.log`. It stops early when `~` has too little space (a first install takes about 2 GB).
 4. **Summary**: what changed, what failed and why, and the next steps.
@@ -24,7 +24,7 @@ Run it again to update. Without a terminal it prints plain lines. Nothing of the
 
 ## Tailscale
 
-Off by default. The first run asks for the control server: Enter for Tailscale, or your [Headscale](https://headscale.net) URL (kept in `~/.config/dotfiles/tailscale`). At the end it connects: open the URL it prints (Headscale shows the admin's register command), or set `TAILSCALE_AUTHKEY` to connect without a browser. **Tailscale SSH** (`--ssh`) is a sub-option. On Linux you become the operator, so `tailscale up / down / status` need no sudo. A rerun only switches Tailscale SSH; `tailscale logout` to change servers.
+Off by default. The first run asks for the control server: Enter for Tailscale, or your [Headscale](https://headscale.net) URL (kept in `~/.config/dotfiles/tailscale`). Whether to connect is asked with the other questions; at the end it connects: open the URL it prints (Headscale shows the admin's register command), or set `TAILSCALE_AUTHKEY` to connect without a browser. **Tailscale SSH** (`--ssh`) is a sub-option. On Linux you become the operator, so `tailscale up / down / status` need no sudo. A rerun only switches Tailscale SSH; `tailscale logout` to change servers.
 
 **Without sudo** (Linux) it runs in userspace mode: `tailscaled` as you, from `~/.local/share/tailscale`, restarted by a new shell after a reboot. Others reach this machine; programs here reach the tailnet through `tsproxy CMD` (`tsproxy ssh HOST`, `scp`, `rsync`, `tsproxy curl http://HOST:8080`). `tailscale daemon start | stop | status | log` controls it. Check that the server allows a program that keeps running after you log out.
 

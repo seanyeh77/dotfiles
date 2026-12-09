@@ -506,6 +506,12 @@ if [ "$CLAUDE_NTFY" = 1 ] && ! grep -qs '^NTFY_TOPIC=..*' "$NTFY_CONF"; then
     CLAUDE_NTFY=0
   fi
 fi
+ask_yn() { # ask_yn QUESTION NO-WORD: one key on the terminal, true unless n / q / Esc
+  local k=""; printf '\n  %s %s[Y/n]%s ' "$1" "$TD" "$TN" >/dev/tty
+  IFS= read -rsn1 k </dev/tty || k=n
+  case "$k" in [Nn]|[Qq]|"$ESC") printf '%s\n' "$2" >/dev/tty; return 1 ;; esac
+  printf 'yes\n\n' >/dev/tty
+}
 TSC_CONF="$STATE_DIR/tailscale"; TSC_SERVER=""
 if [ "$INSTALL_TAILSCALE" = 1 ]; then
   tsc_new=0; tsc_prev="$(sed -n 's/^TS_LOGIN_SERVER=//p' "$TSC_CONF" 2>/dev/null | tail -n 1 || true)"
@@ -523,6 +529,14 @@ if [ "$INSTALL_TAILSCALE" = 1 ]; then
   esac
   TSC_SERVER="${TSC_SERVER%/}"
   [ "$tsc_new" = 0 ] || ( mkdir -p "$STATE_DIR"; umask 077; printf 'TS_LOGIN_SERVER=%s\n' "$TSC_SERVER" > "$TSC_CONF" )
+fi
+# Connect at the end of the install? Asked now, with the other questions (not when already connected; with
+# TAILSCALE_AUTHKEY it connects without asking)
+TSC_CONNECT=0
+if [ "$INSTALL_TAILSCALE" = 1 ] && [ -z "${TAILSCALE_AUTHKEY:-}" ] && [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ]; then
+  if [ -n "$TSC_CLI" ] && { [ "$TSC_MODE" = system ] || "$TSC_CLI" daemon status >/dev/null 2>&1; } \
+     && "$TSC_CLI" status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then :
+  elif ask_yn "${TB}Tailscale${TN}: connect this machine${TSC_SERVER:+ to $TSC_SERVER} at the end of the install?" later; then TSC_CONNECT=1; fi
 fi
 CLAUDE_PLUGINS="$(echo ${CLAUDE_PLUGINS:-})" # normalize spaces
 case "$CLAUDE_PLUGINS" in none|NONE) CLAUDE_PLUGINS="" ;; esac
@@ -1134,12 +1148,6 @@ else
   if [ "$ARCH_UPG" = 1 ]; then r="On Arch, installing a package upgrades the system first"; else r="Installed OS packages are kept as they are"; fi
   printf '\n  %s%s; your own tools follow the latest release.%s\n' "$D" "$r" "$N" >&3
 fi
-ask_yn() { # ask_yn QUESTION NO-WORD: one key on the terminal, true unless n / q / Esc
-  local k=""; printf '\n  %s %s[Y/n]%s ' "$1" "$TD" "$TN" >/dev/tty
-  IFS= read -rsn1 k </dev/tty || k=n
-  case "$k" in [Nn]|[Qq]|"$ESC") printf '%s\n' "$2" >/dev/tty; return 1 ;; esac
-  printf 'yes\n\n' >/dev/tty
-}
 if [ $((${#SYS_PLAN[@]} + ${#USER_PLAN[@]})) -gt 0 ] && [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ]; then
   ask_yn "${TB}Install?${TN}" no || { printf '\n  Nothing changed.\n' >/dev/tty; exit 0; }
 fi
@@ -1154,12 +1162,21 @@ failed() { # on a terminal it is shown under its step, and again in the summary
 }
 
 # ---------- OS packages ----------
-if [ "$NEED_SYS" = 1 ] && [ "$SUDO_OK" = 2 ]; then
-  if [ "$UI" = 1 ]; then printf '  %ssudo is used only for the system changes listed above%s\n' "$D" "$N" >&3; fi
-  if sudo -v </dev/tty >&3 2>&4; then
+# sudo's password, when any step needs it, is asked now, not halfway through the install
+BREW_SUDO_OFF=0; [ "$PM" = brew ] && [ "${NO_SUDO:-0}" = 1 ] && BREW_SUDO_OFF=1
+SUDO_EARLY=0
+[ "$NEED_SYS" = 1 ] && [ "$SUDO_OK" = 2 ] && SUDO_EARLY=1
+[ "$TSC_CONNECT" = 1 ] && [ "$TSC_MODE" = system ] && [ "$(id -u)" -ne 0 ] && [ "$SUDO_OK" != 0 ] && SUDO_EARLY=1
+[ "$PM" = brew ] && [ "$BREW_SUDO_OFF" = 0 ] && { [ "$NPM_FIX" = 1 ] || [ "$NEED_TSC" = 1 ]; } && SUDO_EARLY=1
+if [ "$SUDO_EARLY" = 1 ] && [ "$(id -u)" -ne 0 ]; then
+  if ! sudo -n true 2>/dev/null && [ "$HAS_TTY" = 1 ]; then
+    if [ "$UI" = 1 ]; then printf '  %ssudo is used only for the system changes listed above%s\n' "$D" "$N" >&3; fi
+    sudo -v </dev/tty >&3 2>&4 || true
+  fi
+  if sudo -n true 2>/dev/null; then # kept valid until the install ends
     SUDO_OK=1
     ( while kill -0 $$ 2>/dev/null; do sudo -n -v 2>/dev/null || true; sleep 50; done ) >/dev/null 2>&1 3>&- 4>&- &
-  else SUDO_OK=0; fi
+  elif [ "$SUDO_OK" = 2 ]; then SUDO_OK=0; fi
 fi
 pm_add() { # pm_add PACKAGE...
   case "$PM" in
@@ -1267,7 +1284,6 @@ if [ "$NEED_DOCKER_GROUP" = 1 ] && [ "$SUDO_OK" = 1 ]; then
     DOCKER_RELOGIN=1
   else failed "docker group (sudo usermod -aG docker $me)"; fi
 fi
-BREW_SUDO_OFF=0; [ "$PM" = brew ] && [ "${NO_SUDO:-0}" = 1 ] && BREW_SUDO_OFF=1
 
 # ---------- Tailscale (asked at the start; connected at the end) ----------
 TSC_NO_SERVICE=0
@@ -1986,13 +2002,11 @@ if [ "$INSTALL_TAILSCALE" = 1 ] && [ -n "$TSC_CLI" ] && [ "$TSC_NO_SERVICE" = 0 
     ( umask 077; printf '%s\n' "$TAILSCALE_AUTHKEY" > "$TMP/ts-authkey" )
     on_screen tsc "${tsc_args[@]}" --auth-key="file:$TMP/ts-authkey" || true
     rm -f "$TMP/ts-authkey"
-  elif [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ]; then
+  elif [ "$TSC_CONNECT" = 1 ]; then
     step_end
-    if ask_yn "${TB}Tailscale${TN}: connect this machine${TSC_SERVER:+ to $TSC_SERVER} now?" later; then
-      printf '  %sOpen the URL below and sign in (waits up to 10 minutes)%s\n%s[?25h' "$D" "$N" "$ESC" >/dev/tty
-      tsc "${tsc_args[@]}" </dev/tty >/dev/tty 2>&1 || true
-      printf '\n' >/dev/tty
-    fi
+    printf '\n  %sTailscale%s: open the URL below and sign in %s(waits up to 10 minutes)%s\n%s[?25h' "$TB" "$TN" "$D" "$N" "$ESC" >/dev/tty
+    tsc "${tsc_args[@]}" </dev/tty >/dev/tty 2>&1 || true
+    printf '\n' >/dev/tty
   fi
   if [ "$tsc_was_up" = 0 ]; then
     if tsc_running; then
