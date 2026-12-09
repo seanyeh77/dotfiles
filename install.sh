@@ -1951,7 +1951,10 @@ if [ "$INSTALL_GH" = 1 ] && has gh && ! gh auth status >/dev/null 2>&1; then
     if ask_yn "${TB}GitHub CLI${TN}: sign in to GitHub now?" later; then
       printf '%s[?25h' "$ESC" >/dev/tty
       while IFS= read -rsn1 -t 0.3 _ </dev/tty 2>/dev/null; do :; done
-      GLAMOUR_STYLE="${GLAMOUR_STYLE:-dark}" gh auth login -h github.com </dev/tty >/dev/tty 2>&1 || true
+      # no desktop here (a server, or over ssh): print the page instead of trying to open a browser
+      b="${GH_BROWSER:-}"; if [ -n "${SSH_CONNECTION:-}" ] || { [ "$OS" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then
+        b="${b:-echo Open this page on your own computer and enter the code:}"; fi
+      GH_BROWSER="$b" GLAMOUR_STYLE="${GLAMOUR_STYLE:-dark}" gh auth login -h github.com </dev/tty >/dev/tty 2>&1 || true
       printf '\n' >/dev/tty
     fi
   fi
