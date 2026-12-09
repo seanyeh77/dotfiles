@@ -595,9 +595,7 @@ pkg_version() { # pkg_version PACKAGE: version the package manager would install
     brew)    # from one `brew info` call for all missing formulae (BREW_INFO, below)
              v="$(printf '%s\n' "$BREW_INFO" | awk -v p="==> $1: stable" 'index($0, p) == 1 {sub(/,.*/, "", $4); print $4}')" ;;
     apt-get) v="$(apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)" ;;
-    dnf)     v="$(dnf -q --assumeno repoquery --latest-limit 1 --qf '%{version}-%{release}\n' "$1" </dev/null 2>/dev/null || true)"
-             v="$(printf '%s\n' "$v" | grep -E '^[0-9][^ ]*$' | tail -1 || true)" ;;
-    yum)     v="$(yum -q --assumeno list available "$1" </dev/null 2>/dev/null | awk 'NF >= 2 && $2 ~ /^[0-9]/ {x = $2} END {print x}' || true)" ;;
+    dnf|yum) v="$(printf '%s\n' "$PKG_INFO" | awk -v p="$1" '$1 == p {x = $2} END {print x}')" ;; # (PKG_INFO, below)
     pacman)  v="$(pacman -Si "$1" 2>/dev/null | awk -F': *' '/^Version/ {print $2}' || true)" ;;
     zypper)  v="$(zypper -q --non-interactive info "$1" </dev/null 2>/dev/null | awk -F': *' '/^Version/ {print $2}' || true)" ;;
   esac
@@ -617,7 +615,21 @@ pkg_installed_version() { # pkg_installed_version PACKAGE
 MISS_REQ=(); MISS_OPT=()
 for s in "${OS_REQ[@]}"; do spec_installed "$s" || MISS_REQ+=("${s%%:*}"); done
 for s in "${OS_OPT[@]}"; do spec_installed "$s" || MISS_OPT+=("${s%%:*}"); done
-if { [ "$PM" = dnf ] || [ "$PM" = yum ]; } && [ ${#MISS_OPT[@]} -gt 0 ]; then
+# dnf / yum: one query for all missing packages, as each query loads the repositories' metadata (minutes
+# as a user); none without sudo, as nothing can be installed then
+PKG_INFO=""
+if { [ "$PM" = dnf ] || [ "$PM" = yum ]; } && [ "$SUDO_OK" != 0 ] && [ $((${#MISS_REQ[@]} + ${#MISS_OPT[@]})) -gt 0 ]; then
+  step "Checking the OS packages ($PM)"
+  if [ "$PM" = dnf ]; then
+    PKG_INFO="$(with_timeout 180 dnf -q --assumeno repoquery --latest-limit 1 --qf '%{name} %{version}-%{release}\n' \
+      ${MISS_REQ[@]+"${MISS_REQ[@]}"} ${MISS_OPT[@]+"${MISS_OPT[@]}"} </dev/null 2>/dev/null || true)"
+  else
+    PKG_INFO="$(with_timeout 180 yum -q --assumeno list available ${MISS_REQ[@]+"${MISS_REQ[@]}"} ${MISS_OPT[@]+"${MISS_OPT[@]}"} \
+      </dev/null 2>/dev/null | awk 'NF >= 2 && $2 ~ /^[0-9]/ { sub(/\.[^.]*$/, "", $1); print $1, $2 }' || true)"
+  fi
+  step_end
+fi
+if { [ "$PM" = dnf ] || [ "$PM" = yum ]; } && [ "$SUDO_OK" != 0 ] && [ ${#MISS_OPT[@]} -gt 0 ]; then
   keep=()
   for p in "${MISS_OPT[@]}"; do
     if [ -n "$(pkg_version "$p")" ]; then keep+=("$p"); else log "optional package $p: in no enabled repository (EPEL?), skipped"; fi
