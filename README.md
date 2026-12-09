@@ -95,6 +95,7 @@ With **SSH tools** (on by default) every machine gets [trzsz](https://github.com
 
 - `tsz FILE...` / `tsz -d DIR` download to your `~/Downloads`, `trz` uploads, also inside tmux.
 - `ssh` alone opens a host menu; in tmux, `Space` picks several and `p` opens each in a pane.
+- `sshf HOST`: ssh with your ssh agent forwarded. On HOST, git pushes and pulls GitHub with the key on your computer, `https://github.com/` remotes included, and nothing is stored there; it lasts while you are connected, also in a tmux started earlier. Anyone with root on HOST can use the agent while you are connected, so use it on machines you trust (or add the key with `ssh-add -c` to confirm each use). `DOTFILES_GIT_SSH=0` keeps git on https.
 - UDP mode, for servers you run (survives sleep and network changes): open UDP 61001-61999 on the server and add `#!! UdpMode yes` to the host in `~/.ssh/config`.
 
 ## Shell
