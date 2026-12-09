@@ -72,6 +72,29 @@ sshk() {
   fi
   ssh "$@" # the ssh alias above when it is set (tssh / trzsz), else plain OpenSSH
 }
+# sshf HOST: ssh with your ssh agent forwarded, so git on HOST pushes with your key (nothing is stored there)
+sshf() {
+  if [ -z "${SSH_AUTH_SOCK:-}" ]; then eval "$(ssh-agent -s)" >/dev/null; fi
+  if ! ssh-add -l >/dev/null 2>&1; then
+    if [ "$(uname)" = Darwin ]; then ssh-add --apple-use-keychain 2>/dev/null || ssh-add; else ssh-add; fi
+  fi
+  ssh -A "$@"
+}
+# On a server reached with a forwarded agent: one fixed socket path (~/.ssh/agent.sock, pointed at the
+# latest login's agent) so shells in a tmux started earlier still reach it, and git uses ssh for GitHub
+# (https://github.com/ remotes too) while the agent holds a key. DOTFILES_GIT_SSH=0 turns the git part off.
+if [ -n "${SSH_CONNECTION:-}" ]; then
+  _l="$HOME/.ssh/agent.sock"
+  if [ -S "${SSH_AUTH_SOCK:-}" ] && [ "$SSH_AUTH_SOCK" != "$_l" ]; then ln -sf "$SSH_AUTH_SOCK" "$_l" 2>/dev/null; fi
+  if [ -S "$_l" ]; then export SSH_AUTH_SOCK="$_l"; fi
+  if [ "${DOTFILES_GIT_SSH:-1}" != 0 ] && [ -z "${DOTFILES_GIT_SSH_ON:-}" ] && [ -S "$_l" ] && ssh-add -l >/dev/null 2>&1; then
+    _n="${GIT_CONFIG_COUNT:-0}" # added after any git settings already given this way
+    export "GIT_CONFIG_KEY_$_n=url.git@github.com:.insteadOf" "GIT_CONFIG_VALUE_$_n=https://github.com/"
+    export GIT_CONFIG_COUNT=$((_n + 1)) DOTFILES_GIT_SSH_ON=1
+    export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o StrictHostKeyChecking=accept-new}"
+  fi
+  unset _l _n
+fi
 case "$-" in *i*)
   if [ "${DOTFILES_FZF:-1}" != 0 ] && command -v fzf >/dev/null 2>&1; then
     _fd=""; if command -v fd >/dev/null 2>&1; then _fd=fd; elif command -v fdfind >/dev/null 2>&1; then _fd=fdfind; fi
