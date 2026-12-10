@@ -534,13 +534,13 @@ if [ "$INSTALL_TAILSCALE" = 1 ]; then
   TSC_SERVER="${TSC_SERVER%/}"
   [ "$tsc_new" = 0 ] || ( mkdir -p "$STATE_DIR"; umask 077; printf 'TS_LOGIN_SERVER=%s\n' "$TSC_SERVER" > "$TSC_CONF" )
 fi
-# Connect at the end of the install? Asked now, with the other questions (not when already connected; with
-# TAILSCALE_AUTHKEY it connects without asking)
+# Picked in the checklist and not connected yet: it connects at the end (on a terminal; with
+# TAILSCALE_AUTHKEY also without one). Known now, as it may need sudo's password before the install.
 TSC_CONNECT=0
 if [ "$INSTALL_TAILSCALE" = 1 ] && [ -z "${TAILSCALE_AUTHKEY:-}" ] && [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ]; then
   if [ -n "$TSC_CLI" ] && { [ "$TSC_MODE" = system ] || "$TSC_CLI" daemon status >/dev/null 2>&1; } \
      && "$TSC_CLI" status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then :
-  elif ask_yn "${TB}Tailscale${TN}: connect this machine${TSC_SERVER:+ to $TSC_SERVER} at the end of the install?" later; then TSC_CONNECT=1; fi
+  else TSC_CONNECT=1; fi
 fi
 CLAUDE_PLUGINS="$(echo ${CLAUDE_PLUGINS:-})" # normalize spaces
 case "$CLAUDE_PLUGINS" in none|NONE) CLAUDE_PLUGINS="" ;; esac
