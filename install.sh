@@ -532,7 +532,6 @@ if [ "$INSTALL_TAILSCALE" = 1 ]; then
     *) TSC_SERVER="https://$TSC_SERVER" ;;
   esac
   TSC_SERVER="${TSC_SERVER%/}"
-  [ "$tsc_new" = 0 ] || ( mkdir -p "$STATE_DIR"; umask 077; printf 'TS_LOGIN_SERVER=%s\n' "$TSC_SERVER" > "$TSC_CONF" )
 fi
 # Picked in the checklist and not connected yet: it connects at the end (on a terminal; with
 # TAILSCALE_AUTHKEY also without one). Known now, as it may need sudo's password before the install.
@@ -541,6 +540,19 @@ if [ "$INSTALL_TAILSCALE" = 1 ] && [ -z "${TAILSCALE_AUTHKEY:-}" ] && [ "$HAS_TT
   if [ -n "$TSC_CLI" ] && { [ "$TSC_MODE" = system ] || "$TSC_CLI" daemon status >/dev/null 2>&1; } \
      && "$TSC_CLI" status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then :
   else TSC_CONNECT=1; fi
+fi
+TSC_NAME=""
+if [ "$INSTALL_TAILSCALE" = 1 ]; then
+  TSC_NAME="$(sed -n 's/^TS_HOSTNAME=//p' "$TSC_CONF" 2>/dev/null | tail -n 1 || true)"
+  if [ -n "${TAILSCALE_HOSTNAME+set}" ]; then TSC_NAME="$TAILSCALE_HOSTNAME"; tsc_new=1
+  elif [ "$TSC_CONNECT" = 1 ]; then
+    v="$(hostname -s 2>/dev/null || hostname)"
+    printf '\n  %sEnter to keep this machine'"'"'s own name%s\n' "$D" "$N" >/dev/tty
+    TSC_NAME="$(ask_line "Tailscale name for this machine:" "${TSC_NAME:-$v}")"; tsc_new=1
+    [ "$TSC_NAME" = "$v" ] && TSC_NAME=""
+  fi
+  [ "$tsc_new" = 0 ] || ( mkdir -p "$STATE_DIR"; umask 077
+    printf 'TS_LOGIN_SERVER=%s\n' "$TSC_SERVER" > "$TSC_CONF"; [ -z "$TSC_NAME" ] || printf 'TS_HOSTNAME=%s\n' "$TSC_NAME" >> "$TSC_CONF" )
 fi
 CLAUDE_PLUGINS="$(echo ${CLAUDE_PLUGINS:-})" # normalize spaces
 case "$CLAUDE_PLUGINS" in none|NONE) CLAUDE_PLUGINS="" ;; esac
@@ -561,6 +573,7 @@ if [ "$USE_ITERM" = 1 ] || [ "$USE_GHOSTTY" = 1 ]; then CH="$CH $S_DOT terminal 
 if [ "$INSTALL_TAILSCALE" = 1 ]; then
   tsc_where="${TSC_SERVER#*://}"
   [ "$TSC_MODE" = user ] && tsc_where="userspace${tsc_where:+, $tsc_where}"
+  [ -n "$TSC_NAME" ] && tsc_where="$TSC_NAME${tsc_where:+, $tsc_where}"
   CH="$CH $S_DOT Tailscale${tsc_where:+ ($tsc_where)}"; [ "$TAILSCALE_SSH" = 1 ] && CH="$CH + SSH"
 fi
 if [ "$SAVED_ANSWERS" = 1 ]; then CH="$CH  ${D}(saved; DOTFILES_ASK=1 to change)${N}"
@@ -2011,6 +2024,7 @@ if [ "$INSTALL_TAILSCALE" = 1 ] && [ -n "$TSC_CLI" ] && [ "$TSC_NO_SERVICE" = 0 
   tsc_ssh=false; [ "$TAILSCALE_SSH" = 1 ] && tsc_ssh=true
   tsc_args=(up --timeout=10m --ssh="$tsc_ssh")
   [ -n "$TSC_SERVER" ] && tsc_args+=(--login-server="$TSC_SERVER")
+  [ -n "$TSC_NAME" ] && tsc_args+=(--hostname="$TSC_NAME")
   tsc_root=0; [ "$TSC_MODE" = system ] && [ "$(id -u)" -ne 0 ] && tsc_root=1 # tailscaled runs as root, not as you
   [ "$OS" = Linux ] && [ "$tsc_root" = 1 ] && tsc_args+=(--operator="$(id -un)")
   tsc_sudo=()
@@ -2023,6 +2037,11 @@ if [ "$INSTALL_TAILSCALE" = 1 ] && [ -n "$TSC_CLI" ] && [ "$TSC_NO_SERVICE" = 0 
     step "Tailscale: Tailscale SSH $( [ "$tsc_ssh" = true ] && echo on || echo off )"
     "$TSC_CLI" set --ssh="$tsc_ssh" >/dev/null 2>&1 || on_screen tsc set --ssh="$tsc_ssh" \
       || failed "Tailscale SSH (tailscale set --ssh=$tsc_ssh)"
+    if [ -n "${TAILSCALE_HOSTNAME:-}" ]; then
+      step "Tailscale: name $TAILSCALE_HOSTNAME"
+      "$TSC_CLI" set --hostname="$TAILSCALE_HOSTNAME" >/dev/null 2>&1 || on_screen tsc set --hostname="$TAILSCALE_HOSTNAME" \
+        || failed "Tailscale name (tailscale set --hostname=$TAILSCALE_HOSTNAME)"
+    fi
   elif [ -n "${TAILSCALE_AUTHKEY:-}" ]; then
     step "Connecting Tailscale${TSC_SERVER:+ to $TSC_SERVER}"
     ( umask 077; printf '%s\n' "$TAILSCALE_AUTHKEY" > "$TMP/ts-authkey" )
