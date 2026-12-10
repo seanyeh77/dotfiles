@@ -31,7 +31,7 @@ if [ -n "${ZSH_VERSION:-}" ] && [ -n "${GHOSTTY_RESOURCES_DIR:-}" ] \
 fi
 dotfiles_ssh() {
   # older tssh refuses a new host (instead of asking) when ~/.ssh/known_hosts does not exist
-  [ -e "$HOME/.ssh/known_hosts" ] || { mkdir -p "$HOME/.ssh" && (umask 077; : > "$HOME/.ssh/known_hosts"); } 2>/dev/null
+  [ -e "$HOME/.ssh/known_hosts" ] || (umask 077; mkdir -p "$HOME/.ssh" && : > "$HOME/.ssh/known_hosts") 2>/dev/null
   _t="${TERM:-}"; [ "$_t" = xterm-ghostty ] && _t=xterm-256color
   if [ -t 0 ] && [ -t 1 ] && command -v tssh >/dev/null 2>&1; then TERM="$_t" tssh "$@"
   elif [ -t 0 ] && [ -t 1 ] && command -v trzsz >/dev/null 2>&1; then TERM="$_t" trzsz ssh "$@"
