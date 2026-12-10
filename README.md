@@ -24,7 +24,7 @@ Run it again to update. Without a terminal it prints plain lines. Nothing of the
 
 ## Tailscale
 
-Off by default. The first run asks for the control server: Enter for Tailscale, or your [Headscale](https://headscale.net) URL (kept in `~/.config/dotfiles/tailscale`). Whether to connect is asked with the other questions; at the end it connects: open the URL it prints (Headscale shows the admin's register command), or set `TAILSCALE_AUTHKEY` to connect without a browser. **Tailscale SSH** (`--ssh`) is a sub-option. On Linux you become the operator, so `tailscale up / down / status` need no sudo. A rerun only switches Tailscale SSH; `tailscale logout` to change servers.
+Off by default. The first run asks for the control server: Enter for Tailscale, or your [Headscale](https://headscale.net) URL (kept in `~/.config/dotfiles/tailscale`). At the end it connects when this machine is not connected yet: open the URL it prints (Headscale shows the admin's register command), or set `TAILSCALE_AUTHKEY` to connect without a browser. **Tailscale SSH** (`--ssh`) is a sub-option. On Linux you become the operator, so `tailscale up / down / status` need no sudo. A rerun only switches Tailscale SSH; `tailscale logout` to change servers.
 
 **Without sudo** (Linux) it runs in userspace mode: `tailscaled` as you, from `~/.local/share/tailscale`, restarted by a new shell after a reboot. Others reach this machine; programs here reach the tailnet through `tsproxy CMD` (`tsproxy ssh HOST`, `scp`, `rsync`, `tsproxy curl http://HOST:8080`). `tailscale daemon start | stop | status | log` controls it. Check that the server allows a program that keeps running after you log out.
 
