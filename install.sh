@@ -1250,8 +1250,9 @@ if [ "$NEED_OS" = 1 ] && [ "$SUDO_OK" = 1 ]; then
   done
   for p in ${BREW_UPG[@]+"${BREW_UPG[@]}"}; do
     v="$(pkg_installed_version "$p")"
-    if HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1 brew upgrade --formula "$p" >/dev/null 2>&1; then sys_did "$p $(pkg_installed_version "$p") (was $v)"
-    else failed "$p (brew upgrade $p)"; fi
+    HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1 brew upgrade --formula "$p" > "$TMP/brew-upgrade.log" 2>&1 || true
+    if [ "$(pkg_installed_version "$p")" != "$v" ]; then sys_did "$p $(pkg_installed_version "$p") (was $v)"
+    else cat "$TMP/brew-upgrade.log" >&2; failed "$p (brew upgrade $p: $(last_line "$TMP/brew-upgrade.log"))"; fi
   done
   hash -r
 elif [ "$NEED_OS" = 1 ]; then
