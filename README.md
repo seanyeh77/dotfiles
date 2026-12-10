@@ -24,7 +24,7 @@ Run it again to update. Without a terminal it prints plain lines. Nothing of the
 
 ## Tailscale
 
-Off by default. The first run asks for the control server: Enter for Tailscale, or your [Headscale](https://headscale.net) URL (kept in `~/.config/dotfiles/tailscale`). At the end it connects when this machine is not connected yet: open the URL it prints (Headscale shows the admin's register command), or set `TAILSCALE_AUTHKEY` to connect without a browser. **Tailscale SSH** (`--ssh`) is a sub-option. On Linux you become the operator, so `tailscale up / down / status` need no sudo. A rerun only switches Tailscale SSH; `tailscale logout` to change servers.
+Off by default. The first run asks for the control server: Enter for Tailscale, or your [Headscale](https://headscale.net) URL (kept in `~/.config/dotfiles/tailscale`). At the end it connects when this machine is not connected yet: open the URL it prints (Headscale shows the admin's register command), or set `TAILSCALE_AUTHKEY` to connect without a browser. Before that first connect it also asks the name this machine shows on the tailnet (Enter keeps its host name). **Tailscale SSH** (`--ssh`) is a sub-option. On Linux you become the operator, so `tailscale up / down / status` need no sudo. A rerun only switches Tailscale SSH; `tailscale logout` to change servers.
 
 **Without sudo** (Linux) it runs in userspace mode: `tailscaled` as you, from `~/.local/share/tailscale`, restarted by a new shell after a reboot. Others reach this machine; programs here reach the tailnet through `tsproxy CMD` (`tsproxy ssh HOST`, `scp`, `rsync`, `tsproxy curl http://HOST:8080`). `tailscale daemon start | stop | status | log` controls it. Check that the server allows a program that keeps running after you log out.
 
@@ -52,7 +52,7 @@ Set them before `bash`, e.g. `curl -fsSL seanyeh77.github.io/dotfiles | DOTFILES
 | --- | --- |
 | `DOTFILES_ASK=1` | Show the checklist again |
 | `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_PI`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `CLAUDE_NTFY`, `INSTALL_GH`, `INSTALL_TAILSCALE`, `TAILSCALE_SSH` | Preset the choices (`1` or `0`) |
-| `TAILSCALE_LOGIN_SERVER=URL`, `TAILSCALE_AUTHKEY=KEY` | Headscale server; connect with a pre-auth key |
+| `TAILSCALE_LOGIN_SERVER=URL`, `TAILSCALE_AUTHKEY=KEY`, `TAILSCALE_HOSTNAME=NAME` | Headscale server; connect with a pre-auth key; the name on the tailnet (also renames a connected machine) |
 | `NTFY_URL`, `NTFY_TOPIC`, `NTFY_TOKEN` | ntfy settings without being asked |
 | `ASSUME_YES=1` | Do not ask before installing |
 | `DOTFILES_PLAIN=1` | No spinner, all output on screen |
