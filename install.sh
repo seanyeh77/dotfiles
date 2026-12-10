@@ -659,7 +659,7 @@ NEED_BREW=0; [ "$PM" = brew ] && ! has brew && NEED_BREW=1
   && die "Homebrew is not installed and needs sudo to install, but NO_SUDO=1 is set (install Homebrew first, or run without NO_SUDO=1)"
 NEED_OS=0; [ ${#MISS_REQ[@]} -gt 0 ] || [ ${#MISS_OPT[@]} -gt 0 ] || [ "$NEED_BREW" = 1 ] && NEED_OS=1
 BREW_UPD_PID=""
-if [ "$PM" = brew ] && has brew && [ "$NEED_OS" = 1 ] && [ "$NEED_BREW" = 0 ]; then
+if [ "$PM" = brew ] && [ "$NEED_BREW" = 0 ]; then # also to find newer versions of the tools below
   ( brew update --quiet >/dev/null 2>&1 ) &
   BREW_UPD_PID=$!
 fi
@@ -945,6 +945,21 @@ case "$PM" in
   pacman)  PM_CMD="pacman -Syu" ;;
   *)       PM_CMD="$PM install" ;;
 esac
+# macOS: the Homebrew formulae above are your own tools, kept at the latest release as on Linux (pinned
+# ones are left alone); brew update ran in the background meanwhile
+BREW_UPG=()
+if [ -n "$BREW_UPD_PID" ]; then
+  step "Updating Homebrew's package list"
+  wait "$BREW_UPD_PID" 2>/dev/null && INDEX_FRESH=1; BREW_UPD_PID=""
+  step_end
+  q=(); inst="$(brew list --formula -1 2>/dev/null || true)"
+  for e in "${OS_REQ[@]}" ${OS_OPT[@]+"${OS_OPT[@]}"}; do printf '%s\n' "$inst" | grep -qx "${e%%:*}" && q+=("${e%%:*}"); done
+  while read -r n cur new; do
+    BREW_UPG+=("$n"); sys_plan "$n" "$(change "$cur" "$new" "brew upgrade")"
+  done < <([ ${#q[@]} -eq 0 ] || HOMEBREW_NO_AUTO_UPDATE=1 brew outdated --formula --verbose "${q[@]}" 2>/dev/null \
+             | sed -n 's/^\([^ ]*\) (\([^),]*\)[^)]*) < \([^ ]*\)$/\1 \2 \3/p')
+  [ ${#BREW_UPG[@]} -eq 0 ] || { NEED_OS=1; NEED_SYS=1; }
+fi
 BREW_INFO=""
 if [ "$PM" = brew ] && has brew && [ $((${#MISS_REQ[@]} + ${#MISS_OPT[@]})) -gt 0 ]; then
   BREW_INFO="$(brew info ${MISS_REQ[@]+"${MISS_REQ[@]}"} ${MISS_OPT[@]+"${MISS_OPT[@]}"} 2>/dev/null || true)"
@@ -1149,7 +1164,8 @@ else
     printf '  %sYou%s %s%s only %s, in ~, no sudo%s\n' "$B" "$N" "$D" "$S_DOT" "$(id -un)" "$N" >&3
     plan_rows "${USER_PLAN[@]}"
   fi
-  if [ "$ARCH_UPG" = 1 ]; then r="On Arch, installing a package upgrades the system first"; else r="Installed OS packages are kept as they are"; fi
+  if [ "$ARCH_UPG" = 1 ]; then r="On Arch, installing a package upgrades the system first"; elif [ "$PM" = brew ]; then r="Other Homebrew packages are kept as they are"
+  else r="Installed OS packages are kept as they are"; fi
   printf '\n  %s%s; your own tools follow the latest release.%s\n' "$D" "$r" "$N" >&3
 fi
 if [ $((${#SYS_PLAN[@]} + ${#USER_PLAN[@]})) -gt 0 ] && [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ]; then
@@ -1231,6 +1247,11 @@ if [ "$NEED_OS" = 1 ] && [ "$SUDO_OK" = 1 ]; then
   for p in ${MISS_OPT[@]+"${MISS_OPT[@]}"}; do
     if pm_add "$p" >/dev/null 2>&1; then sys_did "$p $(pkg_installed_version "$p")"
     else failed "$p (optional OS package, not available)"; fi
+  done
+  for p in ${BREW_UPG[@]+"${BREW_UPG[@]}"}; do
+    v="$(pkg_installed_version "$p")"
+    if HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1 brew upgrade --formula "$p" >/dev/null 2>&1; then sys_did "$p $(pkg_installed_version "$p") (was $v)"
+    else failed "$p (brew upgrade $p)"; fi
   done
   hash -r
 elif [ "$NEED_OS" = 1 ]; then
