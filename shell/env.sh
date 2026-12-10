@@ -126,5 +126,9 @@ case "$-" in *i*)
      && grep -qs '^# dotfiles: Tailscale in userspace mode' "$HOME/.local/bin/tailscale"; then
     ( "$HOME/.local/bin/tailscale" daemon autostart >/dev/null 2>&1 & )
   fi
-  unset _p ;;
+  unset _p
+  # The macOS app keeps its CLI inside the app
+  if ! command -v tailscale >/dev/null 2>&1 && [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then
+    tailscale() { /Applications/Tailscale.app/Contents/MacOS/Tailscale "$@"; }
+  fi ;;
 esac
