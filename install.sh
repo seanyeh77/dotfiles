@@ -623,7 +623,7 @@ pkg_version() { # pkg_version PACKAGE: version the package manager would install
 pkg_installed_version() { # pkg_installed_version PACKAGE
   local v=""
   case "$PM" in
-    brew)    v="$(brew list --versions "$1" 2>/dev/null || true)"; v="${v##* }" ;;
+    brew)    v="$(brew list --versions "$1" 2>/dev/null | head -n 1 | tr ' ' '\n' | sed 1d | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" ;;
     apt-get) v="$(dpkg-query -W -f='${Version}' "$1" 2>/dev/null || true)" ;;
     dnf|yum|zypper) v="$(rpm -q --qf '%{VERSION}-%{RELEASE}\n' --whatprovides "$1" 2>/dev/null || true)" ;;
     pacman)  v="$(pacman -Q "$1" 2>/dev/null || true)"; v="${v##* }" ;;
