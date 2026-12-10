@@ -306,7 +306,11 @@ TSC_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/tailscale"
 if grep -qs '^# dotfiles: Tailscale in userspace mode' "$LOCAL_BIN/tailscale"; then TSC_CLI="$LOCAL_BIN/tailscale"; TSC_MODE=user
 elif has tailscale; then TSC_CLI="$(command -v tailscale)"
 elif [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then TSC_CLI=/Applications/Tailscale.app/Contents/MacOS/Tailscale; fi
-[ -z "$TSC_CLI" ] && [ "$SUDO_OK" = 0 ] && TSC_MODE=user # (macOS always has Homebrew here)
+# (macOS always has Homebrew here). A tailscale of your own in ~ is replaced (kept as .bak): it does not
+# restart tailscaled after a reboot, and the plain CLI may talk to another user's tailscaled
+if [ "$SUDO_OK" = 0 ] && [ "$TSC_MODE" = system ]; then
+  case "${TSC_CLI:-}" in ""|"$HOME"/*) TSC_MODE=user; TSC_CLI="" ;; esac
+fi
 USE_ITERM=0; USE_GHOSTTY=0
 if [ "$OS" = Darwin ]; then
   case "${DOTFILES_TERMINAL:-}" in
