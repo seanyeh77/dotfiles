@@ -39,6 +39,7 @@ Off by default. The first run asks for the control server: Enter for Tailscale, 
 ## Claude Code and pi
 
 - Plugins (all on by default): commit-commands, code-review, feature-dev, security-guidance, code-simplifier, claude-md-management, superpowers, context7, frontend-design, playwright, design, modern-web-guidance, vercel-react-best-practices, and language-server plugins. New ones are offered on the next run.
+- **My Claude skills** (on by default, its own item; skipped without Claude Code): every plugin of [seanyeh77/agent-skills](https://github.com/seanyeh77/agent-skills) (its `all` plugin), with auto-update on in `~/.claude/settings.json`; later plugins arrive with the updates.
 - **ntfy** (on by default): a push to your [ntfy](https://ntfy.sh) topic when Claude is done or needs you. The first run asks for the server, a topic (a random one is suggested) and a token, kept only in `~/.config/dotfiles/ntfy`.
 - Claude is never added as a co-author: Claude Code is set not to, and a global git `commit-msg` hook removes such lines (not in repos with their own `core.hooksPath`).
 - At the end the installer lists the MCP servers that need a sign-in (`/mcp` in Claude).
@@ -51,7 +52,7 @@ Set them before `bash`, e.g. `curl -fsSL seanyeh77.github.io/dotfiles | DOTFILES
 | Variable | Effect |
 | --- | --- |
 | `DOTFILES_ASK=1` | Show the checklist again |
-| `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_PI`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `CLAUDE_NTFY`, `INSTALL_GH`, `INSTALL_TAILSCALE`, `TAILSCALE_SSH` | Preset the choices (`1` or `0`) |
+| `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_PI`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `CLAUDE_NTFY`, `INSTALL_GH`, `INSTALL_TAILSCALE`, `TAILSCALE_SSH`, `INSTALL_MY_SKILLS` | Preset the choices (`1` or `0`) |
 | `TAILSCALE_LOGIN_SERVER=URL`, `TAILSCALE_AUTHKEY=KEY`, `TAILSCALE_HOSTNAME=NAME` | Headscale server; connect with a pre-auth key; the name on the tailnet (also renames a connected machine) |
 | `NTFY_URL`, `NTFY_TOPIC`, `NTFY_TOKEN` | ntfy settings without being asked |
 | `ASSUME_YES=1` | Do not ask before installing |

@@ -24,6 +24,11 @@ while IFS='|' read -r n src _; do
   else case "$src" in official) m=claude-plugins-official ;; *) m="$src-plugins" ;; esac
     case "$list" in *"$n@$m"*) check "plugin $n@$m" 0 ;; *) check "plugin $n@$m" 1 ;; esac; fi
 done < <(sed -n '/^CLAUDE_WORKFLOW_PLUGINS=(/,/^)/s/^  "\([^"|]*|[^"|]*|[^"]*\)"$/\1/p' install.sh)
+for n in all teaching-materials-style google-calendar-schedule-entry bash-terminal-progress-ui ui-design-system lean-dev-flow; do
+  case "$list" in *"$n@seanyeh77-skills"*) check "skill plugin $n@seanyeh77-skills" 0 ;; *) check "skill plugin $n@seanyeh77-skills" 1 ;; esac
+done
+node -e 'process.exit(require(process.env.HOME + "/.claude/settings.json").extraKnownMarketplaces?.["seanyeh77-skills"]?.autoUpdate === true ? 0 : 1)'
+check "settings: seanyeh77-skills auto-update" $?
 read -r attr push ntfy < <(node -e 'const s = require(process.env.HOME + "/.claude/settings.json"), a = s.attribution || {};
   const has = (ev) => (s.hooks?.[ev] || []).some((g) => g.hooks.some((h) => h.command.includes("claude-ntfy.js")));
   console.log([a.commit === "" && a.pr === "" && a.sessionUrl === false, s.agentPushNotifEnabled === true && s.inputNeededNotifEnabled === true,

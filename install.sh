@@ -294,6 +294,41 @@ CLAUDE_WORKFLOW_PLUGINS=(
 )
 ALL_PLUGINS=""; for e in "${CLAUDE_WORKFLOW_PLUGINS[@]}"; do ALL_PLUGINS="$ALL_PLUGINS ${e%%|*}"; done
 ALL_PLUGINS="${ALL_PLUGINS# }"
+# "My Claude skills": every plugin of this marketplace (its "all" plugin depends on the others), kept up to date
+MY_SKILLS_MP=seanyeh77-skills; MY_SKILLS_REPO=seanyeh77/agent-skills
+my_skills_json() { # my_skills_json check | set: autoUpdate of the marketplace in ~/.claude/settings.json
+  local f="$HOME/.claude/settings.json"
+  if has python3; then
+    python3 - "$1" "$f" "$MY_SKILLS_MP" "$MY_SKILLS_REPO" <<'PY'
+import json, os, sys
+op, f, mp, repo = sys.argv[1:]
+s = {}
+if os.path.exists(f):
+    with open(f, encoding="utf-8") as h:
+        t = h.read()
+    s = json.loads(t) if t.strip() else {}
+e = s.get("extraKnownMarketplaces", {}).get(mp)
+if isinstance(e, dict) and e.get("autoUpdate") is True:
+    sys.exit(0)
+if op == "check":
+    sys.exit(1)
+e = s.setdefault("extraKnownMarketplaces", {}).setdefault(mp, {"source": {"source": "github", "repo": repo}})
+e["autoUpdate"] = True
+os.makedirs(os.path.dirname(f), exist_ok=True)
+with open(f + ".tmp", "w", encoding="utf-8") as h:
+    h.write(json.dumps(s, indent=2, ensure_ascii=False) + "\n")
+os.replace(f + ".tmp", f)
+PY
+  elif has jq; then
+    local j='.extraKnownMarketplaces[$mp].autoUpdate == true'
+    [ -s "$f" ] && jq -e --arg mp "$MY_SKILLS_MP" "$j" "$f" >/dev/null 2>&1 && return 0
+    [ "$1" = set ] || return 1
+    mkdir -p "${f%/*}"; [ -s "$f" ] || echo '{}' > "$f"
+    jq --arg mp "$MY_SKILLS_MP" --arg repo "$MY_SKILLS_REPO" \
+      '.extraKnownMarketplaces[$mp] |= ((. // {source: {source: "github", repo: $repo}}) + {autoUpdate: true})' "$f" > "$f.tmp" \
+      && cat "$f.tmp" > "$f" && rm -f "$f.tmp"
+  else return 1; fi
+}
 in_docker_group() { id -nG "$(id -un)" 2>/dev/null | tr ' ' '\n' | grep -x docker >/dev/null; }
 DOCKER_TODO="" # install | group | empty: what Docker would need here
 if ! has docker; then DOCKER_TODO=install
@@ -338,7 +373,7 @@ ANSWERS="$STATE_DIR/answers"
 SAVED_ANSWERS=0
 if [ "${DOTFILES_ASK:-0}" != 1 ] && [ -f "$ANSWERS" ]; then
   [ -z "${CLAUDE_PLUGINS+set}" ] && grep -q '^CLAUDE_PLUGINS=' "$ANSWERS" && PLUGINS_SAVED=1
-  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH CLAUDE_NTFY INSTALL_GH INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI; do
+  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH CLAUDE_NTFY INSTALL_GH INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_MY_SKILLS; do
     v="$(sed -n "s/^$k=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$ANSWERS" | tail -1)"
     if [ -z "$(eval "echo \${$k+set}")" ] && grep -q "^$k=" "$ANSWERS"; then eval "$k=\"\$v\""; SAVED_ANSWERS=1; fi
   done
@@ -358,6 +393,7 @@ for k in SETUP_SSH INSTALL_GH INSTALL_PI; do [ -n "${!k:-}" ] || OPEN=1; done
 [ -z "${INSTALL_TAILSCALE:-}" ] && OPEN=1
 if [ -z "${CLAUDE_NTFY:-}" ] && grep -qs '^NTFY_TOPIC=..*' "$STATE_DIR/ntfy"; then CLAUDE_NTFY=1; fi
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${CLAUDE_NTFY:-}" ] && OPEN=1
+[ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${INSTALL_MY_SKILLS:-}" ] && OPEN=1
 M_ID=(); M_LABEL=(); M_DESC=(); M_KIND=(); M_ON=()
 m_add() { M_ID+=("$1"); M_LABEL+=("$2"); M_DESC+=("$3"); M_KIND+=("$4"); M_ON+=("$5"); }
 m_draw() { # m_draw CURSOR
@@ -433,6 +469,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
     m_add "plugin:$nm" "$nm" "${e##*|}" sub "$on"
   done
   m_add ntfy "ntfy notifications" "push to your phone (ntfy app) when Claude is done or needs you" sub "${CLAUDE_NTFY:-1}"
+  m_add myskills "My Claude skills" "every plugin of $MY_SKILLS_REPO, auto-update on (needs Claude Code)" main "${INSTALL_MY_SKILLS:-1}"
   m_add pi "pi" "minimal coding agent (pi.dev), any model: Claude, GPT, Gemini, local" main "${INSTALL_PI:-1}"
   if [ "$DOCKER_BLOCKED" = 1 ]; then m_add docker "Docker" "needs sudo, which you do not have here" off 0
   elif [ "$DOCKER_TODO" = install ] && [ "$PM" = brew ]; then m_add docker "Docker" "Docker Desktop" main "${INSTALL_DOCKER:-0}"
@@ -459,22 +496,23 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   [ "$FONT_OFFER" = 1 ] && INSTALL_FONT="$(m_value font)"
   SETUP_SSH="$(m_value ssh)"
   INSTALL_GH="$(m_value gh)"
-  INSTALL_PI="$(m_value pi)"
+  INSTALL_PI="$(m_value pi)"; INSTALL_MY_SKILLS="$(m_value myskills)"
   INSTALL_TAILSCALE="$(m_value tailscale)"; TAILSCALE_SSH="$(m_value tailscale-ssh)"
   SAVED_ANSWERS=0; ASKED=1
   sv_d=""; [ -n "$DOCKER_TODO" ] && [ "$DOCKER_BLOCKED" = 0 ] && sv_d="${INSTALL_DOCKER:-0}"
   sv_t=""; [ -n "$TERM_OFFER" ] && sv_t="${SETUP_TERMINAL:-1}"
   sv_f=""; [ "$FONT_OFFER" = 1 ] && sv_f="${INSTALL_FONT:-1}"
   mkdir -p "$STATE_DIR"
-  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nCLAUDE_NTFY=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\n' \
+  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nCLAUDE_NTFY=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_MY_SKILLS=%s\n' \
     "$INSTALL_CLAUDE" "$CLAUDE_PLUGINS" "$ALL_PLUGINS" "$sv_d" "$sv_t" "$sv_f" \
-    "${SETUP_SSH:-1}" "${CLAUDE_NTFY:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" > "$ANSWERS"
+    "${SETUP_SSH:-1}" "${CLAUDE_NTFY:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_MY_SKILLS" > "$ANSWERS"
 fi
 : "${INSTALL_CLAUDE:=0}" "${INSTALL_DOCKER:=0}" "${SETUP_TERMINAL:=1}" "${INSTALL_FONT:=1}" "${SETUP_SSH:=1}" \
-  "${INSTALL_GH:=1}" "${INSTALL_PI:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}"
+  "${INSTALL_GH:=1}" "${INSTALL_PI:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}"
 if [ "$INSTALL_CLAUDE" = 1 ]; then CLAUDE_PLUGINS="${CLAUDE_PLUGINS-$ALL_PLUGINS}"; else CLAUDE_PLUGINS=""; fi
 if [ -z "${CLAUDE_NTFY:-}" ]; then CLAUDE_NTFY=0; [ -z "${NTFY_TOPIC:-}" ] || CLAUDE_NTFY=1; fi
 [ "$INSTALL_CLAUDE" = 1 ] || CLAUDE_NTFY=0
+[ "$INSTALL_CLAUDE" = 1 ] || INSTALL_MY_SKILLS=0
 NTFY_CONF="$STATE_DIR/ntfy"; NTFY_NEW=0
 ask_line() { # ask_line PROMPT DEFAULT [hidden]: one line from the terminal, DEFAULT when empty
   local a=""
@@ -568,6 +606,7 @@ if [ "$USE_ITERM" = 1 ] || [ "$USE_GHOSTTY" = 1 ]; then CH="$CH $S_DOT terminal 
 [ "$want_font" = 1 ] && CH="$CH $S_DOT Nerd Font"
 [ "$SETUP_SSH" = 1 ] && CH="$CH $S_DOT SSH tools"
 [ "$CLAUDE_NTFY" = 1 ] && CH="$CH $S_DOT ntfy"
+[ "$INSTALL_MY_SKILLS" = 1 ] && CH="$CH $S_DOT my skills"
 [ "$INSTALL_GH" = 1 ] && CH="$CH $S_DOT gh"
 [ "$INSTALL_PI" = 1 ] && CH="$CH $S_DOT pi"
 if [ "$INSTALL_TAILSCALE" = 1 ]; then
@@ -916,7 +955,7 @@ if [ "$INSTALL_PI" = 1 ]; then
   PI_LATEST="$(lookup_result pi)"
   outdated "$PI_CUR" "$PI_LATEST" && NEED_PI=1
 fi
-NEED_CLAUDE=0; CLAUDE_CUR=""; CLAUDE_LATEST=""; MISS_PLUGINS=""
+NEED_CLAUDE=0; CLAUDE_CUR=""; CLAUDE_LATEST=""; MISS_PLUGINS=""; NEED_MY_SKILLS=0
 INSTALLED_PLUGINS=""
 if [ "$INSTALL_CLAUDE" = 1 ]; then
   CLAUDE_LATEST="$(lookup_result claude)"
@@ -941,6 +980,9 @@ if [ "$INSTALL_CLAUDE" = 1 ]; then
   }
   for p in ${CLAUDE_PLUGINS:-}; do plugin_installed "$p" || MISS_PLUGINS="$MISS_PLUGINS $p"; done
   MISS_PLUGINS="$(echo $MISS_PLUGINS)"
+  if [ "$INSTALL_MY_SKILLS" = 1 ]; then
+    case "$INSTALLED_PLUGINS" in *"all@$MY_SKILLS_MP"*) my_skills_json check || NEED_MY_SKILLS=1 ;; *) NEED_MY_SKILLS=1 ;; esac
+  fi
 fi
 
 # ---------- Plan ----------
@@ -1049,6 +1091,7 @@ if [ -n "$MISS_PLUGINS" ]; then
   n=0; for p in $MISS_PLUGINS; do n=$((n + 1)); done
   user_plan "Claude plugins" "new $n, ${MISS_PLUGINS// /, }"
 fi
+[ "$NEED_MY_SKILLS" = 1 ] && user_plan "My Claude skills" "$MY_SKILLS_REPO, every plugin in it, auto-update on"
 CLAUDE_SETTINGS="$HOME/.claude/settings.json"
 NEED_CLAUDE_ATTR=0; NEED_CLAUDE_PUSH=0; NEED_GIT_HOOK=0
 GIT_HOOKS="$STATE_DIR/git/hooks"
@@ -1822,6 +1865,16 @@ claude_fix_marketplaces() {
       done
     done < "$TMP/claude-mps"
 }
+claude_my_skills() {
+    claude plugin marketplace add "$MY_SKILLS_REPO" >&2 2>&1 || true # fails when it was added before
+    if ! claude plugin install "all@$MY_SKILLS_MP" >&2 2>&1; then
+      claude plugin marketplace update "$MY_SKILLS_MP" >&2 2>&1 || true
+      claude plugin install "all@$MY_SKILLS_MP" >&2 2>&1 \
+        || { failed "My Claude skills (claude plugin install all@$MY_SKILLS_MP)"; return 0; }
+    fi
+    if my_skills_json set >&2 2>&1; then did "My Claude skills: $MY_SKILLS_REPO, auto-update on"
+    else failed "My Claude skills auto-update (extraKnownMarketplaces.$MY_SKILLS_MP.autoUpdate in ~/.claude/settings.json)"; fi
+}
 claude_setup_plugins() { # the official marketplace and the helpers for installing plugins and skills
     MP=claude-plugins-official
     claude_fix_marketplaces
@@ -1925,7 +1978,11 @@ job_claude_plugins() {
           esac ;;
       esac
     done
-  elif [ "$NEED_CLAUDE" != 1 ]; then # after an install job_claude has reported the failure already
+    if [ "$NEED_MY_SKILLS" = 1 ]; then claude_my_skills; fi
+  elif [ "$INSTALL_MY_SKILLS" = 1 ]; then
+    note "My Claude skills: skipped, there is no claude command"
+  fi
+  if ! has claude && [ "$NEED_CLAUDE" != 1 ]; then # after an install job_claude has reported the failure already
     failed "Claude Code (see https://code.claude.com/docs/en/troubleshoot-install)"
   fi
 }
