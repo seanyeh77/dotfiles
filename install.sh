@@ -296,6 +296,15 @@ ALL_PLUGINS=""; for e in "${CLAUDE_WORKFLOW_PLUGINS[@]}"; do ALL_PLUGINS="$ALL_P
 ALL_PLUGINS="${ALL_PLUGINS# }"
 # "My Claude skills": every plugin of this marketplace (its "all" plugin depends on the others), kept up to date
 MY_SKILLS_MP=seanyeh77-skills; MY_SKILLS_REPO=seanyeh77/agent-skills
+# With it, on Linux with a systemd user manager: cck restarts the idle Claude Code sessions that still run an old copy
+CCK_SRC="git+https://github.com/xian208/cck"
+cck_ok() { [ "$OS" = Linux ] && has systemctl && systemctl --user show --property=Version >/dev/null 2>&1; }
+cck_tool() { [ -x "$LOCAL_BIN/uv" ] && "$LOCAL_BIN/uv" tool list 2>/dev/null | grep -q '^cck '; }
+cck_trigger() { head -n 1 "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/cck-restart.path" 2>/dev/null | grep -q '^# Written by cck trigger install'; }
+cck_commit() { # the commit of the installed cck, from uv's record of its git source
+  local d; d="$("$LOCAL_BIN/uv" tool dir 2>/dev/null || true)/cck"
+  cat "$d"/lib/python*/site-packages/cck-*.dist-info/direct_url.json 2>/dev/null | sed -n 's/.*"commit_id": *"\([0-9a-f]\{7\}\).*/\1/p' | head -n 1 || true
+}
 my_skills_json() { # my_skills_json check | set: autoUpdate of the marketplace in ~/.claude/settings.json
   local f="$HOME/.claude/settings.json"
   if has python3; then
@@ -512,6 +521,7 @@ fi
 if [ "$INSTALL_CLAUDE" = 1 ]; then CLAUDE_PLUGINS="${CLAUDE_PLUGINS-$ALL_PLUGINS}"; else CLAUDE_PLUGINS=""; fi
 if [ -z "${CLAUDE_NTFY:-}" ]; then CLAUDE_NTFY=0; [ -z "${NTFY_TOPIC:-}" ] || CLAUDE_NTFY=1; fi
 [ "$INSTALL_CLAUDE" = 1 ] || CLAUDE_NTFY=0
+MY_SKILLS_CHOSEN="$INSTALL_MY_SKILLS" # turned off here (not by Claude Code being off): cck is removed
 [ "$INSTALL_CLAUDE" = 1 ] || INSTALL_MY_SKILLS=0
 NTFY_CONF="$STATE_DIR/ntfy"; NTFY_NEW=0
 ask_line() { # ask_line PROMPT DEFAULT [hidden]: one line from the terminal, DEFAULT when empty
@@ -984,6 +994,10 @@ if [ "$INSTALL_CLAUDE" = 1 ]; then
     case "$INSTALLED_PLUGINS" in *"all@$MY_SKILLS_MP"*) my_skills_json check || NEED_MY_SKILLS=1 ;; *) NEED_MY_SKILLS=1 ;; esac
   fi
 fi
+DO_CCK=0; NEED_CCK=0; RM_CCK=0
+if [ "$INSTALL_MY_SKILLS" = 1 ] && cck_ok; then
+  DO_CCK=1; { cck_tool && cck_trigger; } || NEED_CCK=1
+elif [ "$MY_SKILLS_CHOSEN" = 0 ] && { cck_tool || cck_trigger; }; then RM_CCK=1; fi
 
 # ---------- Plan ----------
 SYS_PLAN=(); USER_PLAN=()
@@ -1092,6 +1106,8 @@ if [ -n "$MISS_PLUGINS" ]; then
   user_plan "Claude plugins" "new $n, ${MISS_PLUGINS// /, }"
 fi
 [ "$NEED_MY_SKILLS" = 1 ] && user_plan "My Claude skills" "$MY_SKILLS_REPO, every plugin in it, auto-update on"
+[ "$NEED_CCK" = 1 ] && user_plan "cck" "restarts idle Claude Code sessions after a $MY_SKILLS_MP update (uv tool, systemd user units)"
+[ "$RM_CCK" = 1 ] && user_plan "cck" "My Claude skills off: cck trigger remove, uv tool uninstall cck"
 CLAUDE_SETTINGS="$HOME/.claude/settings.json"
 NEED_CLAUDE_ATTR=0; NEED_CLAUDE_PUSH=0; NEED_GIT_HOOK=0
 GIT_HOOKS="$STATE_DIR/git/hooks"
@@ -1865,6 +1881,26 @@ claude_fix_marketplaces() {
       done
     done < "$TMP/claude-mps"
 }
+claude_cck() { # warnings only: the skills work without it
+  local uv="$LOCAL_BIN/uv" v w
+  if [ ! -x "$uv" ]; then warn "cck: skipped, uv is not in ~/.local/bin (the uv step failed, see the log)"; return 0; fi
+  step "cck: restart idle sessions after a skills update"
+  v="$(cck_commit)"
+  if cck_tool; then "$uv" tool upgrade cck >&2 2>&1 || warn "cck: uv tool upgrade cck failed (see the log)"
+  elif ! "$uv" tool install "$CCK_SRC" >&2 2>&1; then warn "cck: uv tool install $CCK_SRC failed (see the log)"; return 0; fi
+  if ! "$LOCAL_BIN/cck" trigger install --plugins-from "$MY_SKILLS_MP" >&2 2>&1; then
+    warn "cck: cck trigger install --plugins-from $MY_SKILLS_MP failed (see the log)"; return 0
+  fi
+  w="$(cck_commit)"
+  if [ -z "$v" ]; then did "cck${w:+ $w}: restarts idle Claude Code sessions after a $MY_SKILLS_MP update"
+  elif [ "$v" != "$w" ]; then did "cck $w (was $v)"; fi
+}
+job_cck_remove() {
+  step "Removing cck"
+  if [ -x "$LOCAL_BIN/cck" ]; then "$LOCAL_BIN/cck" trigger remove >&2 2>&1 || warn "cck: cck trigger remove failed (see the log)"; fi
+  if cck_tool; then "$LOCAL_BIN/uv" tool uninstall cck >&2 2>&1 || warn "cck: uv tool uninstall cck failed (see the log)"; fi
+  if cck_tool || cck_trigger; then warn "cck: still installed (see the log)"; else did "cck removed (My Claude skills is off)"; fi
+}
 claude_my_skills() {
     claude plugin marketplace add "$MY_SKILLS_REPO" >&2 2>&1 || true # fails when it was added before
     if ! claude plugin install "all@$MY_SKILLS_MP" >&2 2>&1; then
@@ -1979,6 +2015,7 @@ job_claude_plugins() {
       esac
     done
     if [ "$NEED_MY_SKILLS" = 1 ]; then claude_my_skills; fi
+    if [ "$DO_CCK" = 1 ]; then claude_cck; fi
   elif [ "$INSTALL_MY_SKILLS" = 1 ]; then
     note "My Claude skills: skipped, there is no claude command"
   fi
@@ -2041,6 +2078,7 @@ job mason "LSP servers and formatters" job_mason
 job parsers "Treesitter parsers" job_parsers
 [ "$NEED_PI" = 1 ] && job pi "pi" job_pi # after Node.js (installed in the first round)
 [ "$INSTALL_CLAUDE" = 1 ] && job claude_plugins "Claude Code plugins" job_claude_plugins
+[ "$RM_CCK" = 1 ] && job cck "cck" job_cck_remove
 jobs_wait
 # shellcheck source=shell/env.sh
 . "$STATE_DIR/env.sh"; hash -r

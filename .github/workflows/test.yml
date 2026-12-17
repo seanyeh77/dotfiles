@@ -22,6 +22,13 @@ jobs:
           - { name: macos arm64,        os: macos-latest, bash: /bin/bash } # macOS's own bash 3.2
     steps:
       - uses: actions/checkout@v5
+      - name: a systemd user manager, as after a login (for cck)
+        if: matrix.claude
+        run: |
+          sudo loginctl enable-linger "$USER"
+          r="/run/user/$(id -u)"; echo "XDG_RUNTIME_DIR=$r" >> "$GITHUB_ENV"
+          for i in $(seq 30); do [ -S "$r/bus" ] && break; sleep 1; done
+          XDG_RUNTIME_DIR="$r" systemctl --user show --property=Version
       - name: install.sh
         timeout-minutes: 25
         run: echo "PATH=$HOME/.local/bin:$PATH" >> "$GITHUB_ENV"; ${{ matrix.bash || 'bash' }} install.sh 2>&1 | tee "$RUNNER_TEMP/install.log"
@@ -48,6 +55,26 @@ jobs:
         if: matrix.claude
         run: bash ci/verify-claude.sh 2>&1 | tee "$RUNNER_TEMP/verify-claude.log"
         shell: bash -o pipefail {0}
+      - name: re-run install.sh, then turn My Claude skills off (cck upgraded, then removed)
+        if: matrix.claude
+        timeout-minutes: 25
+        shell: bash -o pipefail {0}
+        env:
+          DOTFILES_DIR: ${{ github.workspace }}
+          INSTALL_CLAUDE: "1"
+          CLAUDE_NTFY: "1"
+          NTFY_TOPIC: ${{ format('dotfiles-ci-{0}', github.run_id) }}
+        run: |
+          U="$HOME/.config/systemd/user"
+          bash install.sh 2>&1 | tee "$RUNNER_TEMP/install-rerun.log"
+          ! grep "!! cck" "$RUNNER_TEMP/install-rerun.log"
+          grep -q "cck: restart idle sessions" "$RUNNER_TEMP/install-rerun.log"       # the upgrade ran again
+          [ "$(systemctl --user is-active cck-restart.path)" = active ]
+          INSTALL_MY_SKILLS=0 bash install.sh 2>&1 | tee "$RUNNER_TEMP/install-off.log"
+          grep -q "cck removed" "$RUNNER_TEMP/install-off.log"
+          ! "$HOME/.local/bin/uv" tool list | grep '^cck '
+          [ ! -e "$U/cck-restart.path" ] && [ ! -e "$U/cck-restart.service" ]
+          claude plugin list | grep -q "all@seanyeh77-skills"                         # the plugins stay
       - name: report failure
         if: failure() || cancelled()
         run: bash ci/annotate.sh "$RUNNER_TEMP"
