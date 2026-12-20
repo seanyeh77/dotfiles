@@ -338,6 +338,41 @@ PY
       && cat "$f.tmp" > "$f" && rm -f "$f.tmp"
   else return 1; fi
 }
+my_skills_list() { # what My Claude skills holds, one line per plugin, from the copy of the repository
+  # Claude Code keeps: its skills after a colon when they are not just the one of its own name
+  local d="$HOME/.claude/plugins/marketplaces/$MY_SKILLS_MP/plugins" p n s found=1
+  [ -d "$d" ] || return 1
+  for p in "$d"/*/; do
+    n="$(basename "$p")"; [ "$n" = all ] && continue
+    s="$(for k in "$p"skills/*/; do [ -d "$k" ] && basename "$k"; done | paste -sd, - | sed 's/,/, /g')"
+    if [ -z "$s" ]; then n="$n: no skill, a hook"
+    elif [ "$s" != "$n" ]; then n="$n: $s"; fi
+    printf -- '- %s\n' "$n"; found=0
+  done
+  return "$found"
+}
+my_skills_names() { my_skills_list | sed 's/^- //; s/: .*//'; } # the plugin names only
+my_skills_off() { case " ${MY_SKILLS_OFF:-} " in *" $1 "*) return 0 ;; esac; return 1; } # my_skills_off NAME: left out?
+my_skills_notes() { # my_skills_notes: the list above, a note per line under the current step
+  local l n; while IFS= read -r l; do
+    n="${l#- }"; n="${n%%: *}"; my_skills_off "$n" && l="$l (off)"; note "  $l"
+  done < <(my_skills_list || true)
+}
+my_skills_state() { # my_skills_state: are all and each plugin on or off in ~/.claude/settings.json as chosen
+  # All on: the all plugin, so later plugins come with the updates. Some off: all off (a plugin it needs
+  # cannot be turned off), then each plugin on or off by itself.
+  has python3 || return 1
+  python3 - "$HOME/.claude/settings.json" "$MY_SKILLS_MP" "${MY_SKILLS_OFF:-}" $(my_skills_names 2>/dev/null) <<'PY'
+import json, sys
+f, mp, off, names = sys.argv[1], sys.argv[2], sys.argv[3].split(), sys.argv[4:]
+try:
+    on = json.load(open(f, encoding="utf-8")).get("enabledPlugins", {})
+except (OSError, ValueError):
+    sys.exit(1)
+want = {"all": not off, **{n: n not in off for n in names}}
+sys.exit(0 if all(on.get("%s@%s" % (n, mp)) is w for n, w in want.items()) else 1)
+PY
+}
 in_docker_group() { id -nG "$(id -un)" 2>/dev/null | tr ' ' '\n' | grep -x docker >/dev/null; }
 DOCKER_TODO="" # install | group | empty: what Docker would need here
 if ! has docker; then DOCKER_TODO=install
@@ -382,7 +417,7 @@ ANSWERS="$STATE_DIR/answers"
 SAVED_ANSWERS=0
 if [ "${DOTFILES_ASK:-0}" != 1 ] && [ -f "$ANSWERS" ]; then
   [ -z "${CLAUDE_PLUGINS+set}" ] && grep -q '^CLAUDE_PLUGINS=' "$ANSWERS" && PLUGINS_SAVED=1
-  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH CLAUDE_NTFY INSTALL_GH INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_MY_SKILLS; do
+  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN; do
     v="$(sed -n "s/^$k=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$ANSWERS" | tail -1)"
     if [ -z "$(eval "echo \${$k+set}")" ] && grep -q "^$k=" "$ANSWERS"; then eval "$k=\"\$v\""; SAVED_ANSWERS=1; fi
   done
@@ -394,14 +429,17 @@ if [ "${PLUGINS_SAVED:-0}" = 1 ] && [ "${INSTALL_CLAUDE:-1}" = 1 ] && [ -n "${CL
     case " $known " in *" $p "*) ;; *) CLAUDE_PLUGINS="${CLAUDE_PLUGINS:+$CLAUDE_PLUGINS }$p"; NEW_PLUGINS="${NEW_PLUGINS:+$NEW_PLUGINS }$p"; OPEN=1 ;; esac
   done
 fi
+if [ "${INSTALL_MY_SKILLS:-}" = 1 ] && [ -n "${MY_SKILLS_KNOWN+set}" ]; then # a plugin added to My Claude skills since
+  for p in $(my_skills_names 2>/dev/null); do
+    case " $MY_SKILLS_KNOWN " in *" $p "*) ;; *) NEW_MY_SKILLS="${NEW_MY_SKILLS:+$NEW_MY_SKILLS }$p"; OPEN=1 ;; esac
+  done
+fi
 [ -z "${INSTALL_CLAUDE:-}" ] && OPEN=1
 [ -n "$DOCKER_TODO" ] && [ "$DOCKER_BLOCKED" = 0 ] && [ -z "${INSTALL_DOCKER:-}" ] && OPEN=1
 [ -n "$TERM_OFFER" ] && [ -z "${SETUP_TERMINAL:-}" ] && OPEN=1
 [ "$FONT_OFFER" = 1 ] && [ -z "${INSTALL_FONT:-}" ] && OPEN=1
 for k in SETUP_SSH INSTALL_GH INSTALL_PI; do [ -n "${!k:-}" ] || OPEN=1; done
 [ -z "${INSTALL_TAILSCALE:-}" ] && OPEN=1
-if [ -z "${CLAUDE_NTFY:-}" ] && grep -qs '^NTFY_TOPIC=..*' "$STATE_DIR/ntfy"; then CLAUDE_NTFY=1; fi
-[ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${CLAUDE_NTFY:-}" ] && OPEN=1
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${INSTALL_MY_SKILLS:-}" ] && OPEN=1
 M_ID=(); M_LABEL=(); M_DESC=(); M_KIND=(); M_ON=()
 m_add() { M_ID+=("$1"); M_LABEL+=("$2"); M_DESC+=("$3"); M_KIND+=("$4"); M_ON+=("$5"); }
@@ -421,7 +459,7 @@ m_draw() { # m_draw CURSOR
       lab="    $lab"
     fi
     [ "$i" = "$1" ] && st="$st$TB"
-    lw=$((COLS - 5 - ${#S_ON})); [ "$lw" -lt 33 ] || lw=33; [ "$lw" -gt 0 ] || lw=1
+    lw=$((COLS - 5 - ${#S_ON})); [ "$lw" -lt 35 ] || lw=35; [ "$lw" -gt 0 ] || lw=1
     lab="$(printf "%-${lw}s" "${lab:0:$lw}")"
     w=$((COLS - lw - 5 - ${#S_ON})); [ "$w" -gt 0 ] || w=0
     printf ' %s %s %s%s%s %s%s%s%s[K\n' "$pre" "$mark" "$st" "$lab" "$TN" "$TD" "${desc:0:$w}" "$TN" "$ESC" >/dev/tty
@@ -437,27 +475,28 @@ m_key() { # -> KEY
   if [ "$k" = "$ESC" ]; then IFS= read -rsn2 -t 1 k2 </dev/tty || true; k="ESC$k2"; fi
   KEY="$k"
 }
+m_pick() { [ "${M_KIND[$1]}" != off ]; } # m_pick I: can the cursor stop here
 m_run() {
   local cur=0 n=${#M_ID[@]} i j L
   L="$(m_lines)"
-  while [ "${M_KIND[$cur]}" = off ] && [ "$cur" -lt $((n - 1)) ]; do cur=$((cur + 1)); done
+  while ! m_pick "$cur" && [ "$cur" -lt $((n - 1)) ]; do cur=$((cur + 1)); done
   printf '%s[?25l' "$ESC" >/dev/tty; stty -echo </dev/tty 2>/dev/null || true
   m_draw "$cur"
   while :; do
     m_key
     case "$KEY" in
-      "ESC[A"|"ESCOA"|k) j=$cur; while [ "$j" -gt 0 ]; do j=$((j - 1)); [ "${M_KIND[$j]}" != off ] && { cur=$j; break; }; done ;;
-      "ESC[B"|"ESCOB"|j) j=$cur; while [ "$j" -lt $((n - 1)) ]; do j=$((j + 1)); [ "${M_KIND[$j]}" != off ] && { cur=$j; break; }; done ;;
+      "ESC[A"|"ESCOA"|k) j=$cur; while [ "$j" -gt 0 ]; do j=$((j - 1)); m_pick "$j" && { cur=$j; break; }; done ;;
+      "ESC[B"|"ESCOB"|j) j=$cur; while [ "$j" -lt $((n - 1)) ]; do j=$((j + 1)); m_pick "$j" && { cur=$j; break; }; done ;;
       " "|x)
         if [ "${M_KIND[$cur]}" = sub ]; then
           j=$cur; while [ "$j" -gt 0 ]; do j=$((j - 1)); [ "${M_KIND[$j]}" = main ] && break; done
           if [ "${M_ON[$j]}" = 0 ]; then M_ON[$j]=1; M_ON[$cur]=1
           elif [ "${M_ON[$cur]}" = 1 ]; then M_ON[$cur]=0; else M_ON[$cur]=1; fi
-        elif [ "${M_KIND[$cur]}" != off ]; then
+        elif m_pick "$cur"; then
           if [ "${M_ON[$cur]}" = 1 ]; then M_ON[$cur]=0; else M_ON[$cur]=1; fi
         fi ;;
-      a|A) for i in "${!M_ID[@]}"; do [ "${M_KIND[$i]}" = off ] || M_ON[$i]=1; done ;;
-      n|N) for i in "${!M_ID[@]}"; do [ "${M_KIND[$i]}" = off ] || M_ON[$i]=0; done ;;
+      a|A) for i in "${!M_ID[@]}"; do m_pick "$i" && M_ON[$i]=1; done ;;
+      n|N) for i in "${!M_ID[@]}"; do m_pick "$i" && M_ON[$i]=0; done ;;
       "") break ;;
       q|Q) printf '%s[?25h' "$ESC" >/dev/tty; stty echo </dev/tty 2>/dev/null || true
            printf '\n  Nothing changed.\n' >/dev/tty; exit 0 ;;
@@ -477,8 +516,11 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
     nm="${e%%|*}"; on=0; case " $sel " in *" $nm "*) on=1 ;; esac
     m_add "plugin:$nm" "$nm" "${e##*|}" sub "$on"
   done
-  m_add ntfy "ntfy notifications" "push to your phone (ntfy app) when Claude is done or needs you" sub "${CLAUDE_NTFY:-1}"
   m_add myskills "My Claude skills" "every plugin of $MY_SKILLS_REPO, auto-update on (needs Claude Code)" main "${INSTALL_MY_SKILLS:-1}"
+  while IFS= read -r l; do # each plugin in it, when Claude Code has a copy already; new ones start on
+    l="${l#- }"; n="${l%%: *}"; on=1; my_skills_off "$n" && on=0
+    m_add "mysk:$n" "$n" "$([ "$l" = "${l#*: }" ] || echo "${l#*: }")" sub "$on"
+  done < <(my_skills_list || true)
   m_add pi "pi" "minimal coding agent (pi.dev), any model: Claude, GPT, Gemini, local" main "${INSTALL_PI:-1}"
   if [ "$DOCKER_BLOCKED" = 1 ]; then m_add docker "Docker" "needs sudo, which you do not have here" off 0
   elif [ "$DOCKER_TODO" = install ] && [ "$PM" = brew ]; then m_add docker "Docker" "Docker Desktop" main "${INSTALL_DOCKER:-0}"
@@ -499,31 +541,31 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   CLAUDE_PLUGINS=""
   for e in "${CLAUDE_WORKFLOW_PLUGINS[@]}"; do nm="${e%%|*}"; [ "$(m_value "plugin:$nm")" = 1 ] && CLAUDE_PLUGINS="$CLAUDE_PLUGINS $nm"; done
   CLAUDE_PLUGINS="${CLAUDE_PLUGINS# }"
-  CLAUDE_NTFY="$(m_value ntfy)"
   if [ -n "$DOCKER_TODO" ] && [ "$DOCKER_BLOCKED" = 0 ]; then INSTALL_DOCKER="$(m_value docker)"; fi
   [ -n "$TERM_OFFER" ] && SETUP_TERMINAL="$(m_value terminal)"
   [ "$FONT_OFFER" = 1 ] && INSTALL_FONT="$(m_value font)"
   SETUP_SSH="$(m_value ssh)"
   INSTALL_GH="$(m_value gh)"
   INSTALL_PI="$(m_value pi)"; INSTALL_MY_SKILLS="$(m_value myskills)"
+  if names="$(my_skills_names 2>/dev/null)"; then
+    MY_SKILLS_OFF=""; for p in $names; do [ "$(m_value "mysk:$p")" = 1 ] || MY_SKILLS_OFF="${MY_SKILLS_OFF:+$MY_SKILLS_OFF }$p"; done
+    MY_SKILLS_KNOWN="$(echo $names)"
+  fi
   INSTALL_TAILSCALE="$(m_value tailscale)"; TAILSCALE_SSH="$(m_value tailscale-ssh)"
   SAVED_ANSWERS=0; ASKED=1
   sv_d=""; [ -n "$DOCKER_TODO" ] && [ "$DOCKER_BLOCKED" = 0 ] && sv_d="${INSTALL_DOCKER:-0}"
   sv_t=""; [ -n "$TERM_OFFER" ] && sv_t="${SETUP_TERMINAL:-1}"
   sv_f=""; [ "$FONT_OFFER" = 1 ] && sv_f="${INSTALL_FONT:-1}"
   mkdir -p "$STATE_DIR"
-  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nCLAUDE_NTFY=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_MY_SKILLS=%s\n' \
+  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\n' \
     "$INSTALL_CLAUDE" "$CLAUDE_PLUGINS" "$ALL_PLUGINS" "$sv_d" "$sv_t" "$sv_f" \
-    "${SETUP_SSH:-1}" "${CLAUDE_NTFY:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_MY_SKILLS" > "$ANSWERS"
+    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" > "$ANSWERS"
 fi
 : "${INSTALL_CLAUDE:=0}" "${INSTALL_DOCKER:=0}" "${SETUP_TERMINAL:=1}" "${INSTALL_FONT:=1}" "${SETUP_SSH:=1}" \
   "${INSTALL_GH:=1}" "${INSTALL_PI:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}"
 if [ "$INSTALL_CLAUDE" = 1 ]; then CLAUDE_PLUGINS="${CLAUDE_PLUGINS-$ALL_PLUGINS}"; else CLAUDE_PLUGINS=""; fi
-if [ -z "${CLAUDE_NTFY:-}" ]; then CLAUDE_NTFY=0; [ -z "${NTFY_TOPIC:-}" ] || CLAUDE_NTFY=1; fi
-[ "$INSTALL_CLAUDE" = 1 ] || CLAUDE_NTFY=0
 MY_SKILLS_CHOSEN="$INSTALL_MY_SKILLS" # turned off here (not by Claude Code being off): cck is removed
 [ "$INSTALL_CLAUDE" = 1 ] || INSTALL_MY_SKILLS=0
-NTFY_CONF="$STATE_DIR/ntfy"; NTFY_NEW=0
 ask_line() { # ask_line PROMPT DEFAULT [hidden]: one line from the terminal, DEFAULT when empty
   local a=""
   printf '  %s %s%s%s ' "$1" "$D" "${2:+[$2]}" "$N" >/dev/tty
@@ -533,31 +575,6 @@ ask_line() { # ask_line PROMPT DEFAULT [hidden]: one line from the terminal, DEF
   else IFS= read -r a </dev/tty || true; fi
   printf '%s' "${a:-$2}"
 }
-if [ "$CLAUDE_NTFY" = 1 ] && ! grep -qs '^NTFY_TOPIC=..*' "$NTFY_CONF"; then
-  n_url="${NTFY_URL:-}"; n_topic="${NTFY_TOPIC:-}"; n_token="${NTFY_TOKEN:-}"
-  if [ -z "$n_topic" ] && [ "$HAS_TTY" = 1 ]; then
-    [ "$SAVED_ANSWERS" = 0 ] || printf '\n  %sUsing the choices saved earlier (DOTFILES_ASK=1 shows the checklist again)%s\n' "$D" "$N" >/dev/tty
-    printf '\n  %sntfy notifications%s %s(saved only on this machine, in %s)%s\n' "$B" "$N" "$D" "${NTFY_CONF/#$HOME/$TILDE}" "$N" >/dev/tty
-    printf '  %sEnter keeps the value in [ ]; topic "none" turns notifications off%s\n' "$D" "$N" >/dev/tty
-    n_url="$(ask_line "Server:" "${n_url:-https://ntfy.sh}")"
-    n_topic="$(ask_line "Topic (subscribe to it in the ntfy app):" "claude-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')")"
-    case "$n_topic" in
-      none|NONE|-|off)
-        n_topic=""; CLAUDE_NTFY=0
-        [ ! -f "$ANSWERS" ] || { sed 's/^CLAUDE_NTFY=.*/CLAUDE_NTFY=0/' "$ANSWERS" > "$ANSWERS.tmp" && mv -f "$ANSWERS.tmp" "$ANSWERS"; } ;;
-      *) n_token="$(ask_line "Access token (Enter if none):" "" hidden)" ;;
-    esac
-  fi
-  if [ "$CLAUDE_NTFY" = 0 ]; then :
-  elif [ -n "$n_topic" ]; then
-    mkdir -p "$STATE_DIR"
-    ( umask 077; printf 'NTFY_URL=%s\nNTFY_TOPIC=%s\nNTFY_TOKEN=%s\n' "${n_url:-https://ntfy.sh}" "$n_topic" "$n_token" > "$NTFY_CONF" )
-    NTFY_NEW=1
-  else
-    warn "ntfy notifications: no topic (run again in a terminal, or set NTFY_TOPIC), so they stay off"
-    CLAUDE_NTFY=0
-  fi
-fi
 ask_yn() { # ask_yn QUESTION NO-WORD: one key on the terminal, true unless n / q / Esc
   local k=""; printf '\n  %s %s[Y/n]%s ' "$1" "$TD" "$TN" >/dev/tty
   IFS= read -rsn1 k </dev/tty || k=n
@@ -615,7 +632,6 @@ if [ -n "$DOCKER_TODO" ]; then CH="$CH $S_DOT Docker"; fi
 if [ "$USE_ITERM" = 1 ] || [ "$USE_GHOSTTY" = 1 ]; then CH="$CH $S_DOT terminal setup"; fi
 [ "$want_font" = 1 ] && CH="$CH $S_DOT Nerd Font"
 [ "$SETUP_SSH" = 1 ] && CH="$CH $S_DOT SSH tools"
-[ "$CLAUDE_NTFY" = 1 ] && CH="$CH $S_DOT ntfy"
 [ "$INSTALL_MY_SKILLS" = 1 ] && CH="$CH $S_DOT my skills"
 [ "$INSTALL_GH" = 1 ] && CH="$CH $S_DOT gh"
 [ "$INSTALL_PI" = 1 ] && CH="$CH $S_DOT pi"
@@ -629,6 +645,7 @@ if [ "$SAVED_ANSWERS" = 1 ]; then CH="$CH  ${D}(saved; DOTFILES_ASK=1 to change)
 elif [ "${ASKED:-0}" = 1 ]; then CH="$CH  ${D}(saved for next time; DOTFILES_ASK=1 asks again)${N}"; fi
 log "Choices: $CH"
 [ -n "${NEW_PLUGINS:-}" ] && log "New in the Claude plugin list: $NEW_PLUGINS"
+[ -n "${NEW_MY_SKILLS:-}" ] && log "New in My Claude skills: $NEW_MY_SKILLS"
 with_timeout() {
   local s="$1"; shift
   if has timeout; then timeout "$s" "$@"
@@ -991,7 +1008,7 @@ if [ "$INSTALL_CLAUDE" = 1 ]; then
   for p in ${CLAUDE_PLUGINS:-}; do plugin_installed "$p" || MISS_PLUGINS="$MISS_PLUGINS $p"; done
   MISS_PLUGINS="$(echo $MISS_PLUGINS)"
   if [ "$INSTALL_MY_SKILLS" = 1 ]; then
-    case "$INSTALLED_PLUGINS" in *"all@$MY_SKILLS_MP"*) my_skills_json check || NEED_MY_SKILLS=1 ;; *) NEED_MY_SKILLS=1 ;; esac
+    case "$INSTALLED_PLUGINS" in *"all@$MY_SKILLS_MP"*) { my_skills_json check && my_skills_state; } || NEED_MY_SKILLS=1 ;; *) NEED_MY_SKILLS=1 ;; esac
   fi
 fi
 DO_CCK=0; NEED_CCK=0; RM_CCK=0
@@ -1119,13 +1136,12 @@ if [ "$INSTALL_CLAUDE" = 1 ]; then
   for k in agentPushNotifEnabled inputNeededNotifEnabled; do grep -qs "\"$k\"" "$CLAUDE_SETTINGS" "$HOME/.claude.json" || NEED_CLAUDE_PUSH=1; done
   [ "$NEED_CLAUDE_PUSH" = 1 ] && user_plan "Claude settings" "phone notifications on: when Claude is done and when it needs you (with Remote Control)"
 fi
+# ntfy pushes were dropped: the Claude app pushes instead (needs Remote Control), and the
+# phone-notifications plugin of My Claude skills tells Claude when. Hooks an older install added go.
 NTFY_HOOK="$STATE_DIR/claude-ntfy.js"; NEED_NTFY_HOOK=0
-if [ "$CLAUDE_NTFY" = 1 ] && ! grep -qs 'claude-ntfy.js' "$CLAUDE_SETTINGS"; then
+if [ "$INSTALL_CLAUDE" = 1 ] && grep -qs 'claude-ntfy.js' "$CLAUDE_SETTINGS"; then
   NEED_NTFY_HOOK=1
-  user_plan "ntfy" "push to topic $(sed -n 's/^NTFY_TOPIC=//p' "$NTFY_CONF") when Claude is done or needs you"
-elif [ "$INSTALL_CLAUDE" = 1 ] && [ "$CLAUDE_NTFY" = 0 ] && grep -qs 'claude-ntfy.js' "$CLAUDE_SETTINGS"; then
-  NEED_NTFY_HOOK=1
-  user_plan "ntfy" "notifications off: remove the hooks from ~/.claude/settings.json"
+  user_plan "ntfy" "removed (the Claude app pushes instead): its hooks leave ~/.claude/settings.json"
 fi
 if [ "$INSTALL_CLAUDE" = 1 ]; then
   v="$(gitg config --global core.hooksPath 2>/dev/null || true)"
@@ -1472,7 +1488,7 @@ if [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TSC_MODE" = user ]; then
   ln -sf tailscale "$LOCAL_BIN/tsproxy"
   TSC_CLI="$LOCAL_BIN/tailscale"
 fi
-[ "$CLAUDE_NTFY" = 1 ] && install_file "$SRC/claude/ntfy-hook.js" "$NTFY_HOOK" claude-ntfy.js
+rm -f "$NTFY_HOOK" "$PRISTINE/claude-ntfy.js" # left by an older install (ntfy was dropped)
 rm -rf "${STATE_DIR:?}/git.new"; cp -R "$SRC/git" "$STATE_DIR/git.new"
 rm -rf "${STATE_DIR:?}/git"; mv "$STATE_DIR/git.new" "$STATE_DIR/git"
 if [ "$OS" != Darwin ] || [ "$USE_GHOSTTY" = 1 ]; then
@@ -1908,8 +1924,19 @@ claude_my_skills() {
       claude plugin install "all@$MY_SKILLS_MP" >&2 2>&1 \
         || { failed "My Claude skills (claude plugin install all@$MY_SKILLS_MP)"; return 0; }
     fi
-    if my_skills_json set >&2 2>&1; then did "My Claude skills: $MY_SKILLS_REPO, auto-update on"
+    local p
+    if [ -z "${MY_SKILLS_OFF:-}" ]; then claude plugin enable "all@$MY_SKILLS_MP" >&2 2>&1 || true # fails when it is on
+    else
+      claude plugin disable "all@$MY_SKILLS_MP" >&2 2>&1 || true
+      for p in $(my_skills_names 2>/dev/null); do
+        if my_skills_off "$p"; then claude plugin disable "$p@$MY_SKILLS_MP" >&2 2>&1 || true
+        else claude plugin install "$p@$MY_SKILLS_MP" >&2 2>&1 || true; claude plugin enable "$p@$MY_SKILLS_MP" >&2 2>&1 || true; fi
+      done
+    fi
+    my_skills_state || warn "My Claude skills: not every plugin is on or off as chosen (claude plugin list shows them)"
+    if my_skills_json set >&2 2>&1; then did "My Claude skills: $MY_SKILLS_REPO, auto-update on${MY_SKILLS_OFF:+, off: $MY_SKILLS_OFF}"
     else failed "My Claude skills auto-update (extraKnownMarketplaces.$MY_SKILLS_MP.autoUpdate in ~/.claude/settings.json)"; fi
+    my_skills_list >/dev/null && { note "My Claude skills:"; my_skills_notes; } # after the install: on a first one the copy is new
 }
 claude_setup_plugins() { # the official marketplace and the helpers for installing plugins and skills
     MP=claude-plugins-official
@@ -1943,11 +1970,9 @@ claude_setup_plugins() { # the official marketplace and the helpers for installi
 job_claude_plugins() {
   if [ "$NEED_CLAUDE_ATTR" = 1 ] || [ "$NEED_CLAUDE_PUSH" = 1 ] || [ "$NEED_NTFY_HOOK" = 1 ]; then
     mkdir -p "$HOME/.claude"
-    NTFY_CMD=""; [ "$NEED_NTFY_HOOK" = 1 ] && [ "$CLAUDE_NTFY" = 1 ] && NTFY_CMD="\"$(command -v node || echo node)\" \"$NTFY_HOOK\""
     if ! has node; then
       failed "Claude settings (needs Node.js)"
-    elif CLAUDE_SETTINGS="$CLAUDE_SETTINGS" PUSH="$NEED_CLAUDE_PUSH" NTFY="$([ "$NEED_NTFY_HOOK" = 1 ] && echo "$CLAUDE_NTFY")" \
-       NTFY_CMD="$NTFY_CMD" node -e '
+    elif CLAUDE_SETTINGS="$CLAUDE_SETTINGS" PUSH="$NEED_CLAUDE_PUSH" NTFY="$NEED_NTFY_HOOK" node -e '
       const fs = require("fs"), f = process.env.CLAUDE_SETTINGS;
       let s = {};
       if (fs.existsSync(f)) s = JSON.parse(fs.readFileSync(f, "utf8") || "{}");
@@ -1962,13 +1987,12 @@ job_claude_plugins() {
       if (process.env.PUSH === "1") {
         for (const k of ["agentPushNotifEnabled", "inputNeededNotifEnabled"]) if (s[k] === undefined) s[k] = true;
       }
-      // ntfy: drop our hook entries, then add them back when on (other hooks are kept)
-      if (process.env.NTFY === "1" || process.env.NTFY === "0") {
+      // ntfy (dropped): remove the hook entries an older install added (other hooks are kept)
+      if (process.env.NTFY === "1") {
         s.hooks = s.hooks || {};
         for (const ev of ["Stop", "Notification"]) {
           let groups = (s.hooks[ev] || []).map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !String(h.command || "").includes("claude-ntfy.js")) }))
             .filter((g) => g.hooks.length > 0);
-          if (process.env.NTFY === "1") groups.push({ hooks: [{ type: "command", command: process.env.NTFY_CMD, timeout: 10 }] });
           if (groups.length) s.hooks[ev] = groups; else delete s.hooks[ev];
         }
         if (!Object.keys(s.hooks).length) delete s.hooks;
@@ -1977,22 +2001,10 @@ job_claude_plugins() {
     '; then
       [ "$NEED_CLAUDE_ATTR" = 1 ] && did "Claude settings: no co-author or session link in commits and PRs"
       [ "$NEED_CLAUDE_PUSH" = 1 ] && did "Claude settings: phone notifications on (they arrive while Remote Control is on: /remote-control)"
-      if [ "$NEED_NTFY_HOOK" = 1 ] && [ "$CLAUDE_NTFY" = 1 ]; then did "ntfy: Claude pushes when it is done or needs you (new sessions)"
-      elif [ "$NEED_NTFY_HOOK" = 1 ]; then did "ntfy: hooks removed"; fi
+      [ "$NEED_NTFY_HOOK" = 1 ] && did "ntfy: hooks removed (the Claude app pushes instead)"
     else
       failed "Claude settings (could not update ~/.claude/settings.json; is it valid JSON?)"
     fi
-  fi
-  if [ "${NTFY_NEW:-0}" = 1 ] && [ "$CLAUDE_NTFY" = 1 ]; then
-    cq() { local v="${1//\\/\\\\}"; printf '"%s"' "${v//\"/\\\"}"; }
-    # shellcheck disable=SC1090
-    ( . "$NTFY_CONF"
-      body="{\"topic\":\"$NTFY_TOPIC\",\"title\":\"dotfiles\",\"message\":\"ntfy works on $(hostname | cut -d. -f1)\",\"tags\":[\"tada\"]}"
-      { printf 'header = %s\n' "$(cq "Content-Type: application/json")"
-        [ -n "${NTFY_TOKEN:-}" ] && printf 'header = %s\n' "$(cq "Authorization: Bearer $NTFY_TOKEN")"
-        printf 'data = %s\n' "$(cq "$body")"
-      } | curl -fsS -m 15 -K - "${NTFY_URL%/}" >/dev/null ) && note "ntfy: test message sent to $(sed -n 's/^NTFY_TOPIC=//p' "$NTFY_CONF")" \
-      || failed "ntfy test message (check NTFY_URL / NTFY_TOPIC / NTFY_TOKEN in ${NTFY_CONF/#$HOME/$TILDE})"
   fi
   if [ "$NEED_GIT_HOOK" = 1 ]; then
     if gitg config --global core.hooksPath "$GIT_HOOKS"; then did "git commit-msg hook (core.hooksPath $GIT_HOOKS)"
@@ -2014,7 +2026,8 @@ job_claude_plugins() {
           esac ;;
       esac
     done
-    if [ "$NEED_MY_SKILLS" = 1 ]; then claude_my_skills; fi
+    if [ "$NEED_MY_SKILLS" = 1 ]; then claude_my_skills
+    elif [ "$INSTALL_MY_SKILLS" = 1 ] && my_skills_list >/dev/null; then note "My Claude skills:"; my_skills_notes; fi
     if [ "$DO_CCK" = 1 ]; then claude_cck; fi
   elif [ "$INSTALL_MY_SKILLS" = 1 ]; then
     note "My Claude skills: skipped, there is no claude command"

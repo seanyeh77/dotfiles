@@ -39,16 +39,9 @@ grep -q -- "--plugins-from seanyeh77-skills" "$U/cck-restart.service" 2>/dev/nul
 read -r attr push ntfy < <(node -e 'const s = require(process.env.HOME + "/.claude/settings.json"), a = s.attribution || {};
   const has = (ev) => (s.hooks?.[ev] || []).some((g) => g.hooks.some((h) => h.command.includes("claude-ntfy.js")));
   console.log([a.commit === "" && a.pr === "" && a.sessionUrl === false, s.agentPushNotifEnabled === true && s.inputNeededNotifEnabled === true,
-    has("Stop") && has("Notification")].map((ok) => (ok ? 0 : 1)).join(" "))')
-check "settings: no co-author attribution" "$attr"; check "settings: phone notifications on" "$push"; check "settings: ntfy hooks" "$ntfy"
-t="$(mktemp -d)"
-printf '#!/bin/sh\n{ printf "%%s\\n" "$@"; cat; } > "%s/args"\n' "$t" > "$t/curl"; chmod +x "$t/curl" # arguments, then the -K config from stdin
-echo '{"hook_event_name":"Notification","message":"Claude needs your permission to use Bash","cwd":"/tmp"}' \
-  | NTFY_CURL="$t/curl" node "${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/claude-ntfy.js"
-sleep 1
-grep -q 'title.*Claude needs you' "$t/args" 2>/dev/null && grep -q "https://ntfy.sh" "$t/args"
-check "ntfy hook builds the message" $?
-rm -rf "$t"
+    !has("Stop") && !has("Notification")].map((ok) => (ok ? 0 : 1)).join(" "))')
+check "settings: no co-author attribution" "$attr"; check "settings: phone notifications on" "$push"; check "settings: no ntfy hooks (dropped)" "$ntfy"
+[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/claude-ntfy.js" ]; check "ntfy hook script removed" $?
 t="$(mktemp -d)"
 git -C "$t" init -q && git -C "$t" -c user.name=ci -c user.email=ci@example.com commit -q --allow-empty \
   -m "test" -m "Co-Authored-By: Claude <noreply@anthropic.com>

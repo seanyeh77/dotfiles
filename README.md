@@ -39,8 +39,8 @@ Off by default. The first run asks for the control server: Enter for Tailscale, 
 ## Claude Code and pi
 
 - Plugins (all on by default): commit-commands, code-review, feature-dev, security-guidance, code-simplifier, claude-md-management, superpowers, context7, frontend-design, playwright, design, modern-web-guidance, vercel-react-best-practices, and language-server plugins. New ones are offered on the next run.
-- **My Claude skills** (on by default, its own item; skipped without Claude Code): every plugin of [seanyeh77/agent-skills](https://github.com/seanyeh77/agent-skills) (its `all` plugin), with auto-update on in `~/.claude/settings.json`; later plugins arrive with the updates. On Linux with a systemd user manager it also installs [cck](https://github.com/xian208/cck) (`uv tool install`, `uv tool upgrade` on later runs) and runs `cck trigger install --plugins-from seanyeh77-skills`: after an update of these plugins, idle Claude Code sessions that still run the old copy restart and resume their conversation. Elsewhere this part is skipped. Turning the item off runs `cck trigger remove` and `uv tool uninstall cck`; the plugins stay.
-- **ntfy** (on by default): a push to your [ntfy](https://ntfy.sh) topic when Claude is done or needs you. The first run asks for the server, a topic (a random one is suggested) and a token, kept only in `~/.config/dotfiles/ntfy`.
+- **My Claude skills** (on by default, its own item; skipped without Claude Code): every plugin of [seanyeh77/agent-skills](https://github.com/seanyeh77/agent-skills) (its `all` plugin), with auto-update on in `~/.claude/settings.json`; later plugins arrive with the updates. The checklist lists its plugins under it, with their skills, to leave some out: then the `all` plugin is turned off and each plugin on or off by itself, and a plugin added later is offered on the next run (with all of them on, later plugins arrive with the updates). Each run lists what it holds (what each one does is in that repository's README). On Linux with a systemd user manager it also installs [cck](https://github.com/xian208/cck) (`uv tool install`, `uv tool upgrade` on later runs) and runs `cck trigger install --plugins-from seanyeh77-skills`: after an update of these plugins, idle Claude Code sessions that still run the old copy restart and resume their conversation. Elsewhere this part is skipped. Turning the item off runs `cck trigger remove` and `uv tool uninstall cck`; the plugins stay.
+- Phone pushes come from the Claude app, in sessions with Remote Control on: Claude Code pushes when it needs you, and the `phone-notifications` plugin of My Claude skills tells Claude to push when the work is really done. The ntfy hooks of older installs are removed.
 - Claude is never added as a co-author: Claude Code is set not to, and a global git `commit-msg` hook removes such lines (not in repos with their own `core.hooksPath`).
 - At the end the installer lists the MCP servers that need a sign-in (`/mcp` in Claude).
 - **pi** ([pi.dev](https://pi.dev), on by default): a minimal coding agent for many models, in `~/.local/opt/pi` (Node.js 20.6+). Run `pi`, then `/login`, or set an API key such as `ANTHROPIC_API_KEY`.
@@ -52,9 +52,9 @@ Set them before `bash`, e.g. `curl -fsSL seanyeh77.github.io/dotfiles | DOTFILES
 | Variable | Effect |
 | --- | --- |
 | `DOTFILES_ASK=1` | Show the checklist again |
-| `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_PI`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `CLAUDE_NTFY`, `INSTALL_GH`, `INSTALL_TAILSCALE`, `TAILSCALE_SSH`, `INSTALL_MY_SKILLS` | Preset the choices (`1` or `0`) |
+| `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_PI`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `INSTALL_GH`, `INSTALL_TAILSCALE`, `TAILSCALE_SSH`, `INSTALL_MY_SKILLS` | Preset the choices (`1` or `0`) |
+| `MY_SKILLS_OFF="a b"` | Plugins of My Claude skills to leave off |
 | `TAILSCALE_LOGIN_SERVER=URL`, `TAILSCALE_AUTHKEY=KEY`, `TAILSCALE_HOSTNAME=NAME` | Headscale server; connect with a pre-auth key; the name on the tailnet (also renames a connected machine) |
-| `NTFY_URL`, `NTFY_TOPIC`, `NTFY_TOKEN` | ntfy settings without being asked |
 | `ASSUME_YES=1` | Do not ask before installing |
 | `DOTFILES_PLAIN=1` | No spinner, all output on screen |
 | `DOTFILES_SERIAL=1` / `0` | One step at a time / always parallel (default: serial under 2 GB free memory) |

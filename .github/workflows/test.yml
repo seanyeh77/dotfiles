@@ -29,6 +29,13 @@ jobs:
           r="/run/user/$(id -u)"; echo "XDG_RUNTIME_DIR=$r" >> "$GITHUB_ENV"
           for i in $(seq 30); do [ -S "$r/bus" ] && break; sleep 1; done
           XDG_RUNTIME_DIR="$r" systemctl --user show --property=Version
+      - name: the ntfy hook of an older install (install.sh removes it)
+        if: matrix.claude
+        run: |
+          mkdir -p ~/.claude ~/.config/dotfiles
+          echo '{}' > ~/.config/dotfiles/claude-ntfy.js
+          printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node ~/.config/dotfiles/claude-ntfy.js","timeout":10}]}],' \
+            '"Notification":[{"hooks":[{"type":"command","command":"node ~/.config/dotfiles/claude-ntfy.js","timeout":10}]}]}}' > ~/.claude/settings.json
       - name: install.sh
         timeout-minutes: 25
         run: echo "PATH=$HOME/.local/bin:$PATH" >> "$GITHUB_ENV"; ${{ matrix.bash || 'bash' }} install.sh 2>&1 | tee "$RUNNER_TEMP/install.log"
@@ -36,8 +43,6 @@ jobs:
         env:
           DOTFILES_DIR: ${{ github.workspace }}
           INSTALL_CLAUDE: ${{ matrix.claude && '1' || '0' }}
-          CLAUDE_NTFY: ${{ matrix.claude && '1' || '0' }}
-          NTFY_TOPIC: ${{ matrix.claude && format('dotfiles-ci-{0}', github.run_id) || '' }}
       - name: verify
         run: |
           nvim --headless -c "luafile ci/verify.lua" 2>&1 | tee "$RUNNER_TEMP/verify.log"
@@ -62,8 +67,6 @@ jobs:
         env:
           DOTFILES_DIR: ${{ github.workspace }}
           INSTALL_CLAUDE: "1"
-          CLAUDE_NTFY: "1"
-          NTFY_TOPIC: ${{ format('dotfiles-ci-{0}', github.run_id) }}
         run: |
           U="$HOME/.config/systemd/user"
           bash install.sh 2>&1 | tee "$RUNNER_TEMP/install-rerun.log"
