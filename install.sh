@@ -932,11 +932,15 @@ lk_pi() { # latest version of pi on npm
   fetch_quiet "https://registry.npmjs.org/@mariozechner%2Fpi-coding-agent/latest" | grep -o '"version": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
 }
 [ "$INSTALL_PI" = 1 ] && lookup pi "pi" lk_pi
+# Spicy Lyrics' own build is a one-line loader that imports the latest release from its CDN, so it updates
+# itself; only the loader is kept here (a copy from Marketplace as well would load it twice)
+SPICY_URL=https://raw.githubusercontent.com/Spikerko/spicy-lyrics/main/builds/spicy-lyrics.mjs
 SPICE_OPT="$LOCAL_OPT/spicetify"; SPICE_CFG="$CONFIG_HOME/spicetify"; SPICE_THEME="$DATA_HOME/catppuccin-spicetify"
 if [ "$INSTALL_SPICETIFY" = 1 ]; then
   lookup spicetify "Spicetify" gh_latest spicetify/cli
   lookup marketplace "Spicetify Marketplace" gh_latest spicetify/marketplace
   [ -d "$SPICE_THEME/.git" ] && lookup spice_theme "Catppuccin for Spotify" git_update "$SPICE_THEME"
+  lookup spicy "Spicy Lyrics" fetch_quiet "$SPICY_URL"
 fi
 [ -d "$OH_MY_TMUX/.git" ] && lookup omt "Oh my tmux!" git_update "$OH_MY_TMUX"
 if [ "$INSTALL_CLAUDE" = 1 ]; then
@@ -1068,11 +1072,11 @@ if [ "$INSTALL_MY_SKILLS" = 1 ] && cck_ok; then
 elif [ "$MY_SKILLS_CHOSEN" = 0 ] && { cck_tool || cck_trigger; }; then RM_CCK=1; fi
 # Spicetify: the CLI and Marketplace follow their latest release, the theme its repository; Spotify is
 # themed again when any of them changed, the choice below changed, or Spotify updated itself (xpui.spa is back)
-SPICE_EXT="keyboardShortcut.js fullAppDisplay.js shuffle+.js trashbin.js"
+SPICE_EXT="spicy-lyrics.mjs keyboardShortcut.js fullAppDisplay.js shuffle+.js trashbin.js"
 SPICE_EXT_DROP="popupLyrics.js" # added by an earlier version: no karaoke; lyrics-plus has it
 SPICE_APPS="marketplace lyrics-plus"
 SPICE_STAMP="catppuccin mocha | $SPICE_APPS | $SPICE_EXT" # what an apply sets; kept in $STATE_DIR/spicetify
-NEED_SPICE=0; NEED_SPICE_MP=0; NEED_SPICE_THEME=0; NEED_SPICE_APPLY=0; SPICE_THEME_UPD=""
+NEED_SPICE=0; NEED_SPICE_MP=0; NEED_SPICE_THEME=0; NEED_SPICE_APPLY=0; SPICE_THEME_UPD=""; NEED_SPICY=0
 SPICE_CUR=""; SPICE_LATEST=""; SPICE_MP_CUR=""; SPICE_MP_LATEST=""
 spot_themed() { [ -d "$SPOT_DIR/Apps/xpui" ] && [ ! -f "$SPOT_DIR/Apps/xpui.spa" ] && grep -qs spicetify "$SPOT_DIR/Apps/xpui/index.html"; }
 if [ "$INSTALL_SPICETIFY" = 1 ]; then
@@ -1083,7 +1087,10 @@ if [ "$INSTALL_SPICETIFY" = 1 ]; then
   outdated "$SPICE_MP_CUR" "$SPICE_MP_LATEST" && NEED_SPICE_MP=1
   if [ -d "$SPICE_THEME/.git" ]; then SPICE_THEME_UPD="$(lookup_result spice_theme)"; [ -z "$SPICE_THEME_UPD" ] || NEED_SPICE_THEME=1
   else NEED_SPICE_THEME=1; fi
-  if [ $((NEED_SPICE + NEED_SPICE_MP + NEED_SPICE_THEME)) -gt 0 ] || ! spot_themed \
+  SPICY_NEW="$(lookup_result spicy)"; case "$SPICY_NEW" in *spicy-lyrics*) ;; *) SPICY_NEW="" ;; esac
+  if [ ! -f "$SPICE_CFG/Extensions/spicy-lyrics.mjs" ] \
+     || { [ -n "$SPICY_NEW" ] && [ "$SPICY_NEW" != "$(cat "$SPICE_CFG/Extensions/spicy-lyrics.mjs")" ]; }; then NEED_SPICY=1; fi
+  if [ $((NEED_SPICE + NEED_SPICE_MP + NEED_SPICE_THEME + NEED_SPICY)) -gt 0 ] || ! spot_themed \
      || [ "$(cat "$STATE_DIR/spicetify" 2>/dev/null || true)" != "$SPICE_STAMP" ]; then NEED_SPICE_APPLY=1; fi
 fi
 
@@ -1194,6 +1201,7 @@ if [ "$NEED_SPICE_THEME" = 1 ]; then
   if [ -n "$SPICE_THEME_UPD" ]; then set -- $SPICE_THEME_UPD; user_plan "Catppuccin for Spotify" "$1 -> $2 ($3 new commits)"
   else user_plan "Catppuccin for Spotify" "new, latest commit, Mocha"; fi
 fi
+[ "$NEED_SPICY" = 1 ]    && user_plan "Spicy Lyrics" "new, ~/.config/spicetify/Extensions: karaoke lyrics, also in a floating window (it updates itself)"
 [ "$NEED_SPICE_APPLY" = 1 ] && user_plan "Spotify" "themed with Spicetify: Catppuccin Mocha, Marketplace, lyrics-plus, ${SPICE_EXT// /, }"
 [ "$NEED_PI" = 1 ]       && user_plan "pi" "$(change "$PI_CUR" "$PI_LATEST" "~/.local/opt/pi")"
 [ "$NEED_CLAUDE" = 1 ]   && user_plan "Claude Code" "$(change "$CLAUDE_CUR" "$CLAUDE_LATEST" "~/.local/bin")"
@@ -1735,6 +1743,15 @@ job_spicetify() { # Spicetify CLI, Marketplace and the Catppuccin theme, then Sp
       did "Spicetify Marketplace $v${SPICE_MP_CUR:+ (was $SPICE_MP_CUR)}"
     else failed "Spicetify Marketplace${v:+ $v} (download)"; fi
   fi
+  if [ "$NEED_SPICY" = 1 ]; then
+    step "Installing Spicy Lyrics"
+    mkdir -p "$SPICE_CFG/Extensions"
+    v="$SPICY_NEW"; [ -n "$v" ] || v="$(fetch_quiet "$SPICY_URL")"
+    case "$v" in
+      *spicy-lyrics*) printf '%s\n' "$v" > "$SPICE_CFG/Extensions/spicy-lyrics.mjs"; did "Spicy Lyrics (loads its latest release by itself)" ;;
+      *) failed "Spicy Lyrics (download $SPICY_URL)" ;;
+    esac
+  fi
   [ "$NEED_SPICE_APPLY" = 1 ] || return 0
   step "Theming Spotify (spicetify apply)"
   if [ ! -f "$SPOT_PREFS" ]; then
@@ -2193,7 +2210,7 @@ job_claude_plugins() {
 { [ "$NEED_UV" = 1 ] || [ "$NEED_PY" = 1 ]; } && job uv "uv and Python" job_uv
 for i in ${REL_ON[@]+"${REL_ON[@]}"}; do [ "${REL_NEED[i]}" = 0 ] || job "rel_$i" "${REL_TOOLS[$i]%%|*}" job_rel "$i"; done
 [ "$NEED_TSC_USER" = 1 ] && job tailscale "Tailscale" job_tailscale
-[ $((NEED_SPICE + NEED_SPICE_MP + NEED_SPICE_THEME + NEED_SPICE_APPLY)) -gt 0 ] && job spicetify "Spicetify" job_spicetify
+[ $((NEED_SPICE + NEED_SPICE_MP + NEED_SPICE_THEME + NEED_SPICY + NEED_SPICE_APPLY)) -gt 0 ] && job spicetify "Spicetify" job_spicetify
 SSH_TODO="$NEED_SSHCFG"
 if [ "$SETUP_SSH" = 1 ] && { [ "$OS" = Darwin ] || [ -d "$HOME/Downloads" ]; } \
    && { [ ! -e "$HOME/.trzsz.conf" ] || { [ ! -e "$HOME/.tssh.conf" ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/tssh/tssh.conf" ]; }; }; then
