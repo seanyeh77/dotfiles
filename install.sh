@@ -1068,7 +1068,8 @@ if [ "$INSTALL_MY_SKILLS" = 1 ] && cck_ok; then
 elif [ "$MY_SKILLS_CHOSEN" = 0 ] && { cck_tool || cck_trigger; }; then RM_CCK=1; fi
 # Spicetify: the CLI and Marketplace follow their latest release, the theme its repository; Spotify is
 # themed again when any of them changed, the choice below changed, or Spotify updated itself (xpui.spa is back)
-SPICE_EXT="keyboardShortcut.js fullAppDisplay.js shuffle+.js popupLyrics.js trashbin.js"
+SPICE_EXT="keyboardShortcut.js fullAppDisplay.js shuffle+.js trashbin.js"
+SPICE_EXT_DROP="popupLyrics.js" # added by an earlier version: no karaoke; lyrics-plus has it
 SPICE_APPS="marketplace lyrics-plus"
 SPICE_STAMP="catppuccin mocha | $SPICE_APPS | $SPICE_EXT" # what an apply sets; kept in $STATE_DIR/spicetify
 NEED_SPICE=0; NEED_SPICE_MP=0; NEED_SPICE_THEME=0; NEED_SPICE_APPLY=0; SPICE_THEME_UPD=""
@@ -1744,6 +1745,7 @@ job_spicetify() { # Spicetify CLI, Marketplace and the Catppuccin theme, then Sp
     current_theme catppuccin color_scheme mocha inject_css 1 inject_theme_js 1 replace_colors 1 overwrite_assets 1
   a=(); for v in $SPICE_APPS; do a+=(custom_apps "$v"); done
   for v in $SPICE_EXT; do a+=(extensions "$v"); done
+  for v in $SPICE_EXT_DROP; do a+=(extensions "$v-"); done # NAME- takes it out of the list
   "$sp" -q config "${a[@]}" || true # "already in the list" is not an error
   # Spotify as installed (or after it updated itself): back it up first; else apply alone. -n: Spotify is not restarted
   if [ -f "$SPOT_DIR/Apps/xpui.spa" ]; then "$sp" -n backup apply </dev/null || true; else "$sp" -n apply </dev/null || true; fi
