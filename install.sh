@@ -409,6 +409,17 @@ elif [ "$ARCH" = amd64 ]; then # Spotify and Spicetify have no Linux arm64 build
   done
   [ -z "$SPOT_DIR" ] && [ -d /snap/spotify ] && SPOT_BLOCK="Spotify's snap cannot be changed: install its deb or flatpak instead"
 fi
+# What Spicetify adds to Spotify, each a sub-item of the checklist: NAME|app or ext|label|what it does
+SPICE_ITEMS=(
+  "marketplace|app|Marketplace|install themes and extensions from inside Spotify"
+  "lyrics-plus|app|lyrics-plus|lyrics page with a Karaoke tab (LRCLIB, Netease)"
+  "spicy-lyrics.mjs|ext|Spicy Lyrics|karaoke, also in a floating window; runs code from its author's server"
+  "keyboardShortcut.js|ext|keyboardShortcut|Vim keys: j / k scroll, f to jump to what you can click"
+  "fullAppDisplay.js|ext|fullAppDisplay|full-screen now playing, with lyrics-plus lyrics"
+  "shuffle+.js|ext|shuffle+|plain shuffle of a whole playlist, from the right-click menu"
+  "trashbin.js|ext|trashbin|songs and artists you throw away are skipped"
+)
+spice_off() { case " ${SPICETIFY_OFF:-} " in *" $1 "*) return 0 ;; esac; return 1; } # spice_off NAME: left out?
 spot_writable() { # can this user change Spotify's app files (spicetify backup / apply)
   local f
   [ -w "$SPOT_DIR" ] && [ -w "$SPOT_DIR/Apps" ] || return 1
@@ -451,7 +462,7 @@ ANSWERS="$STATE_DIR/answers"
 SAVED_ANSWERS=0
 if [ "${DOTFILES_ASK:-0}" != 1 ] && [ -f "$ANSWERS" ]; then
   [ -z "${CLAUDE_PLUGINS+set}" ] && grep -q '^CLAUDE_PLUGINS=' "$ANSWERS" && PLUGINS_SAVED=1
-  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY; do
+  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY INSTALL_NVIM INSTALL_TMUX CLAUDE_GIT_HOOK SPICETIFY_OFF; do
     v="$(sed -n "s/^$k=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$ANSWERS" | tail -1)"
     if [ -z "$(eval "echo \${$k+set}")" ] && grep -q "^$k=" "$ANSWERS"; then eval "$k=\"\$v\""; SAVED_ANSWERS=1; fi
   done
@@ -475,12 +486,14 @@ fi
 for k in SETUP_SSH INSTALL_GH INSTALL_PI; do [ -n "${!k:-}" ] || OPEN=1; done
 [ -z "${INSTALL_TAILSCALE:-}" ] && OPEN=1
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${INSTALL_MY_SKILLS:-}" ] && OPEN=1
+[ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${CLAUDE_GIT_HOOK:-}" ] && OPEN=1
 [ -n "$SPOT_DIR" ] && [ -z "$SPOT_BLOCK" ] && [ -z "${INSTALL_SPICETIFY:-}" ] && OPEN=1
+for k in INSTALL_NVIM INSTALL_TMUX; do [ -n "${!k:-}" ] || OPEN=1; done
 M_ID=(); M_LABEL=(); M_DESC=(); M_KIND=(); M_ON=()
 m_add() { M_ID+=("$1"); M_LABEL+=("$2"); M_DESC+=("$3"); M_KIND+=("$4"); M_ON+=("$5"); }
 m_draw() { # m_draw CURSOR
   local i on mark lab desc w lw pre parent_on=1 h f
-  h="(Neovim, tmux, LSP servers and git tools always)"; h="${h:0:$((COLS > 27 ? COLS - 27 : 0))}"
+  h="(git, fzf, ripgrep, uv and the shell setup always)"; h="${h:0:$((COLS > 27 ? COLS - 27 : 0))}"
   printf '  %sChoose what to install%s  %s%s%s%s[K\n%s[K\n' "$TB" "$TN" "$TD" "$h" "$TN" "$ESC" "$ESC" >/dev/tty
   for i in "${!M_ID[@]}"; do
     on="${M_ON[$i]}"; lab="${M_LABEL[$i]}"; desc="${M_DESC[$i]}"
@@ -546,7 +559,10 @@ m_value() { # m_value ID -> 1 / 0
 }
 if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "${DOTFILES_ASK:-0}" = 1 ]; }; then
   sel="${CLAUDE_PLUGINS-$ALL_PLUGINS}"
+  m_add nvim "Neovim" "LazyVim, LSP servers, parsers, lazygit, compilers (the slow part)" main "${INSTALL_NVIM:-1}"
+  m_add tmux "tmux" "Oh my tmux! in Catppuccin, prefix Ctrl-a" main "${INSTALL_TMUX:-1}"
   m_add claude "Claude Code" "AI coding agent, sees the file you have open in nvim" main "${INSTALL_CLAUDE:-1}"
+  m_add claude-githook "git hook: no Claude co-author" "global commit-msg hook (core.hooksPath), every repo" sub "${CLAUDE_GIT_HOOK:-1}"
   for e in "${CLAUDE_WORKFLOW_PLUGINS[@]}"; do
     nm="${e%%|*}"; on=0; case " $sel " in *" $nm "*) on=1 ;; esac
     m_add "plugin:$nm" "$nm" "${e##*|}" sub "$on"
@@ -573,10 +589,15 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   m_add tailscale-ssh "Tailscale SSH (--ssh)" "others on the tailnet ssh in, access set by its ACLs" sub "${TAILSCALE_SSH:-0}"
   if [ -n "$SPOT_BLOCK" ]; then m_add spicetify "Spicetify" "$SPOT_BLOCK" off 0
   elif [ -n "$SPOT_DIR" ]; then
-    m_add spicetify "Spicetify" "Spotify in Catppuccin Mocha: Marketplace, lyrics, Vim keys" main "${INSTALL_SPICETIFY:-0}"
+    m_add spicetify "Spicetify" "Spotify in Catppuccin Mocha, with the add-ons below" main "${INSTALL_SPICETIFY:-0}"
+    for e in "${SPICE_ITEMS[@]}"; do
+      IFS='|' read -r nm _ lab d <<< "$e"; on=1; spice_off "$nm" && on=0
+      m_add "spice:$nm" "$lab" "$d" sub "$on"
+    done
   fi
   m_run
-  INSTALL_CLAUDE="$(m_value claude)"
+  INSTALL_NVIM="$(m_value nvim)"; INSTALL_TMUX="$(m_value tmux)"
+  INSTALL_CLAUDE="$(m_value claude)"; CLAUDE_GIT_HOOK="$(m_value claude-githook)"
   CLAUDE_PLUGINS=""
   for e in "${CLAUDE_WORKFLOW_PLUGINS[@]}"; do nm="${e%%|*}"; [ "$(m_value "plugin:$nm")" = 1 ] && CLAUDE_PLUGINS="$CLAUDE_PLUGINS $nm"; done
   CLAUDE_PLUGINS="${CLAUDE_PLUGINS# }"
@@ -591,18 +612,27 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
     MY_SKILLS_KNOWN="$(echo $names)"
   fi
   INSTALL_TAILSCALE="$(m_value tailscale)"; TAILSCALE_SSH="$(m_value tailscale-ssh)"
-  sv_s=""; if [ -n "$SPOT_DIR" ] && [ -z "$SPOT_BLOCK" ]; then INSTALL_SPICETIFY="$(m_value spicetify)"; sv_s="$INSTALL_SPICETIFY"; fi
+  sv_s=""; if [ -n "$SPOT_DIR" ] && [ -z "$SPOT_BLOCK" ]; then
+    INSTALL_SPICETIFY="$(m_value spicetify)"; sv_s="$INSTALL_SPICETIFY"; SPICETIFY_OFF=""
+    for e in "${SPICE_ITEMS[@]}"; do nm="${e%%|*}"; [ "$(m_value "spice:$nm")" = 1 ] || SPICETIFY_OFF="${SPICETIFY_OFF:+$SPICETIFY_OFF }$nm"; done
+  fi
   SAVED_ANSWERS=0; ASKED=1
   sv_d=""; [ -n "$DOCKER_TODO" ] && [ "$DOCKER_BLOCKED" = 0 ] && sv_d="${INSTALL_DOCKER:-0}"
   sv_t=""; [ -n "$TERM_OFFER" ] && sv_t="${SETUP_TERMINAL:-1}"
   sv_f=""; [ "$FONT_OFFER" = 1 ] && sv_f="${INSTALL_FONT:-1}"
   mkdir -p "$STATE_DIR"
-  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\n' \
+  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\nINSTALL_NVIM=%s\nINSTALL_TMUX=%s\nCLAUDE_GIT_HOOK=%s\nSPICETIFY_OFF="%s"\n' \
     "$INSTALL_CLAUDE" "$CLAUDE_PLUGINS" "$ALL_PLUGINS" "$sv_d" "$sv_t" "$sv_f" \
-    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" "$sv_s" > "$ANSWERS"
+    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" "$sv_s" "$INSTALL_NVIM" "$INSTALL_TMUX" "$CLAUDE_GIT_HOOK" "${SPICETIFY_OFF:-}" > "$ANSWERS"
 fi
 : "${INSTALL_CLAUDE:=0}" "${INSTALL_DOCKER:=0}" "${SETUP_TERMINAL:=1}" "${INSTALL_FONT:=1}" "${SETUP_SSH:=1}" \
-  "${INSTALL_GH:=1}" "${INSTALL_PI:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}" "${INSTALL_SPICETIFY:=0}"
+  "${INSTALL_GH:=1}" "${INSTALL_PI:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}" "${INSTALL_SPICETIFY:=0}" \
+  "${INSTALL_NVIM:=1}" "${INSTALL_TMUX:=1}" "${CLAUDE_GIT_HOOK:=1}"
+WANT_NODE=0 # for the LSP servers, pi, and the edits of Claude's settings (node -e)
+{ [ "$INSTALL_NVIM" = 1 ] || [ "$INSTALL_PI" = 1 ] || [ "$INSTALL_CLAUDE" = 1 ]; } && WANT_NODE=1
+DF_WHERE="~/.config/dotfiles" # where the config files go, for the plan and the summary
+[ "$INSTALL_TMUX" = 1 ] && DF_WHERE="~/.tmux.conf.local, $DF_WHERE"
+[ "$INSTALL_NVIM" = 1 ] && DF_WHERE="~/.config/nvim, $DF_WHERE"
 if [ "$INSTALL_SPICETIFY" = 1 ] && { [ -z "$SPOT_DIR" ] || [ -n "$SPOT_BLOCK" ]; }; then
   warn "Spicetify skipped: ${SPOT_BLOCK:-the Spotify desktop app is not installed here}"; INSTALL_SPICETIFY=0
 fi
@@ -671,7 +701,9 @@ if [ "$INSTALL_DOCKER" = 1 ] && [ "$DOCKER_BLOCKED" = 1 ]; then warn "Docker nee
 want_font=0; [ "$FONT_OFFER" = 1 ] && [ "$INSTALL_FONT" = 1 ] && want_font=1
 n=0; for p in $CLAUDE_PLUGINS; do n=$((n + 1)); done
 CH=""
-if [ "$INSTALL_CLAUDE" = 1 ]; then CH="Claude Code ($n plugins)"; else CH="no Claude Code"; fi
+if [ "$INSTALL_NVIM" = 1 ]; then CH="Neovim"; else CH="no Neovim"; fi
+if [ "$INSTALL_TMUX" = 1 ]; then CH="$CH $S_DOT tmux"; else CH="$CH $S_DOT no tmux"; fi
+if [ "$INSTALL_CLAUDE" = 1 ]; then CH="$CH $S_DOT Claude Code ($n plugins)"; else CH="$CH $S_DOT no Claude Code"; fi
 if [ -n "$DOCKER_TODO" ]; then CH="$CH $S_DOT Docker"; fi
 if [ "$USE_ITERM" = 1 ] || [ "$USE_GHOSTTY" = 1 ]; then CH="$CH $S_DOT terminal setup"; fi
 [ "$want_font" = 1 ] && CH="$CH $S_DOT Nerd Font"
@@ -700,19 +732,29 @@ with_timeout() {
 }
 export GIT_TERMINAL_PROMPT=0
 [ "$UI" = 1 ] || log "Checking what is installed and the latest versions"
+# NV_REQ / NV_OPT only with Neovim (compilers for the treesitter parsers, clangd, images in nvim)
+NV_REQ=(); NV_OPT=()
 case "$PM" in
-  brew)    OS_REQ=(git tmux ripgrep:rg fd neovim:nvim node)
-           OS_OPT=(tree-sitter-cli:tree-sitter lazygit fzf imagemagick:magick ghostscript:gs iproute2mac:ip)
+  brew)    OS_REQ=(git ripgrep:rg fd)
+           OS_OPT=(fzf iproute2mac:ip)
+           NV_REQ=(neovim:nvim); NV_OPT=(tree-sitter-cli:tree-sitter lazygit imagemagick:magick ghostscript:gs)
+           [ "$WANT_NODE" = 1 ] && OS_REQ+=(node)
            [ "$SETUP_SSH" = 1 ] && OS_OPT+=(trzsz-go:trzsz trzsz-ssh:tssh tsshd) ;;
-  apt-get) OS_REQ=(git curl unzip tar gzip xz-utils:xz findutils:find tmux ripgrep:rg build-essential)
-           OS_OPT=(fd-find:fdfind clangd xclip perl wget imagemagick ghostscript:gs) ;;
-  dnf|yum) OS_REQ=(git curl unzip tar gzip xz findutils:find tmux gcc gcc-c++:g++ make)
-           OS_OPT=(ripgrep:rg fd-find:fd clang-tools-extra:clangd xclip perl wget ImageMagick:magick ghostscript:gs) ;;
-  pacman)  OS_REQ=(git curl unzip tar gzip xz findutils:find tmux ripgrep:rg base-devel)
-           OS_OPT=(fd clang:clangd xclip perl wget imagemagick:magick ghostscript:gs) ;;
-  zypper)  OS_REQ=(git curl unzip tar gzip xz findutils:find tmux ripgrep:rg gcc gcc-c++:g++ make)
-           OS_OPT=(fd clang-tools:clangd xclip perl wget ImageMagick:magick ghostscript:gs) ;;
+  apt-get) OS_REQ=(git curl unzip tar gzip xz-utils:xz findutils:find ripgrep:rg)
+           OS_OPT=(fd-find:fdfind xclip perl wget)
+           NV_REQ=(build-essential); NV_OPT=(clangd imagemagick ghostscript:gs) ;;
+  dnf|yum) OS_REQ=(git curl unzip tar gzip xz findutils:find)
+           OS_OPT=(ripgrep:rg fd-find:fd xclip perl wget)
+           NV_REQ=(gcc gcc-c++:g++ make); NV_OPT=(clang-tools-extra:clangd ImageMagick:magick ghostscript:gs) ;;
+  pacman)  OS_REQ=(git curl unzip tar gzip xz findutils:find ripgrep:rg)
+           OS_OPT=(fd xclip perl wget)
+           NV_REQ=(base-devel); NV_OPT=(clang:clangd imagemagick:magick ghostscript:gs) ;;
+  zypper)  OS_REQ=(git curl unzip tar gzip xz findutils:find ripgrep:rg)
+           OS_OPT=(fd xclip perl wget)
+           NV_REQ=(gcc gcc-c++:g++ make); NV_OPT=(clang-tools:clangd ImageMagick:magick ghostscript:gs) ;;
 esac
+[ "$INSTALL_TMUX" = 1 ] && OS_REQ+=(tmux)
+[ "$INSTALL_NVIM" = 1 ] && { OS_REQ+=("${NV_REQ[@]}"); OS_OPT+=("${NV_OPT[@]}"); }
 [ "$PM" = brew ] && [ "$INSTALL_GH" = 1 ] && OS_OPT+=(gh)
 BREW_LIST=""
 if [ "$PM" = brew ] && has brew; then BREW_LIST=" $(brew list --formula -1 2>/dev/null | tr '\n' ' ' || true) "; fi
@@ -911,11 +953,11 @@ lk_claude() {
 NVIM_REPO=neovim/neovim
 GLIBC_VER="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{ print $2 }' || true)"; gm="${GLIBC_VER#2.}"; gm="${gm%%.*}"
 case "$GLIBC_VER" in 2.[0-9]*) [ "$gm" -lt 34 ] 2>/dev/null && NVIM_REPO=neovim/neovim-releases ;; esac
-[ "$USE_PM" = 0 ] && lookup nvim "Neovim" gh_latest "$NVIM_REPO"
+[ "$USE_PM" = 0 ] && [ "$INSTALL_NVIM" = 1 ] && lookup nvim "Neovim" gh_latest "$NVIM_REPO"
 [ "$USE_GHOSTTY" = 1 ] && [ -d /Applications/Ghostty.app ] && lookup ghostty_app "Ghostty" lk_appcast https://release.files.ghostty.org/appcast.xml
 [ "$USE_ITERM" = 1 ] && [ -d /Applications/iTerm.app ] && lookup iterm_app "iTerm2" lk_appcast https://iterm2.com/appcasts/final_modern.xml
-[ "$USE_PM" = 0 ] && lookup node "Node.js LTS" lk_node
-[ "$USE_PM" = 0 ] && lookup ts "tree-sitter CLI" gh_latest tree-sitter/tree-sitter
+[ "$USE_PM" = 0 ] && [ "$WANT_NODE" = 1 ] && lookup node "Node.js LTS" lk_node
+[ "$USE_PM" = 0 ] && [ "$INSTALL_NVIM" = 1 ] && lookup ts "tree-sitter CLI" gh_latest tree-sitter/tree-sitter
 lookup uv "uv" gh_latest astral-sh/uv
 if [ -z "${PYTHON_VERSION:-}" ] && has uv; then lookup python "Python" lk_python; fi
 lk_tailscale() { # the version of Tailscale's static build for this machine
@@ -938,11 +980,11 @@ SPICY_URL=https://raw.githubusercontent.com/Spikerko/spicy-lyrics/main/builds/sp
 SPICE_OPT="$LOCAL_OPT/spicetify"; SPICE_CFG="$CONFIG_HOME/spicetify"; SPICE_THEME="$DATA_HOME/catppuccin-spicetify"
 if [ "$INSTALL_SPICETIFY" = 1 ]; then
   lookup spicetify "Spicetify" gh_latest spicetify/cli
-  lookup marketplace "Spicetify Marketplace" gh_latest spicetify/marketplace
+  spice_off marketplace || lookup marketplace "Spicetify Marketplace" gh_latest spicetify/marketplace
   [ -d "$SPICE_THEME/.git" ] && lookup spice_theme "Catppuccin for Spotify" git_update "$SPICE_THEME"
-  lookup spicy "Spicy Lyrics" fetch_quiet "$SPICY_URL"
+  spice_off spicy-lyrics.mjs || lookup spicy "Spicy Lyrics" fetch_quiet "$SPICY_URL"
 fi
-[ -d "$OH_MY_TMUX/.git" ] && lookup omt "Oh my tmux!" git_update "$OH_MY_TMUX"
+[ "$INSTALL_TMUX" = 1 ] && [ -d "$OH_MY_TMUX/.git" ] && lookup omt "Oh my tmux!" git_update "$OH_MY_TMUX"
 if [ "$INSTALL_CLAUDE" = 1 ]; then
   lookup claude "Claude Code" lk_claude
   has claude && lookup claude_plugins "Claude plugins" timeout_cmd 60 claude plugin list
@@ -951,7 +993,7 @@ fi
 # name|label|repo|asset|folder in the archive|files (the last one is checked)|when|note
 # In asset and folder: @V the version, @X x86_64 / aarch64, @Y x86_64 / arm64, @A amd64 / arm64
 REL_TOOLS=(
-  "lazygit|lazygit|jesseduffield/lazygit|lazygit_@V_Linux_@Y.tar.gz||lazygit||"
+  "lazygit|lazygit|jesseduffield/lazygit|lazygit_@V_Linux_@Y.tar.gz||lazygit|INSTALL_NVIM|"
   "gh|GitHub CLI (gh)|cli/cli|gh_@V_linux_@A.tar.gz|gh_@V_linux_@A/bin|gh|INSTALL_GH|"
   "fzf|fzf|junegunn/fzf|fzf-@V-linux_@A.tar.gz||fzf||Ctrl-R, Ctrl-T, Alt-C in the shell"
   "trzsz|trzsz|trzsz/trzsz-go|trzsz_@V_linux_@X.tar.gz|trzsz_@V_linux_@X|trz tsz trzsz|SETUP_SSH|tsz / trz: download / upload over ssh"
@@ -1002,6 +1044,8 @@ if [ "$USE_PM" = 0 ]; then
   need NODE "$("$LOCAL_OPT/node/bin/node" -v 2>/dev/null || true)" "$(lookup_result node)"
   v=""; ts_works "$LOCAL_BIN/tree-sitter" && v="v$("$LOCAL_BIN/tree-sitter" --version 2>/dev/null | awk '{print $2}')"
   need TS "$v" "$(lookup_result ts)"
+  [ "$INSTALL_NVIM" = 1 ] || { NEED_NVIM=0; NEED_TS=0; } # left as they are, not updated
+  [ "$WANT_NODE" = 1 ] || NEED_NODE=0
 fi
 UV_CUR=""; [ -x "$LOCAL_BIN/uv" ] && UV_CUR="$("$LOCAL_BIN/uv" --version 2>/dev/null | awk '{print $2}' || true)"
 UV_LATEST="$(lookup_result uv)"
@@ -1027,8 +1071,10 @@ DF_CUR="$(cat "$STATE_DIR/version" 2>/dev/null || true)"; DF_LATEST="$(lookup_re
 DF_CUR="${DF_CUR:0:7}"; DF_LATEST="${DF_LATEST:0:7}"
 NEED_DOTFILES=0; differs "$DF_CUR" "$DF_LATEST" && NEED_DOTFILES=1
 NEED_OMT=0; OMT_UPD=""
-if [ -d "$OH_MY_TMUX/.git" ]; then OMT_UPD="$(lookup_result omt)"; else NEED_OMT=1; fi
-NEED_LAZY=0; [ -d "$DATA_HOME/nvim/lazy/LazyVim" ] || NEED_LAZY=1
+if [ "$INSTALL_TMUX" = 1 ]; then
+  if [ -d "$OH_MY_TMUX/.git" ]; then OMT_UPD="$(lookup_result omt)"; else NEED_OMT=1; fi
+fi
+NEED_LAZY=0; [ "$INSTALL_NVIM" = 1 ] && [ ! -d "$DATA_HOME/nvim/lazy/LazyVim" ] && NEED_LAZY=1
 PI_DIR="$LOCAL_OPT/pi"; PI_PKG="$PI_DIR/node_modules/@mariozechner/pi-coding-agent/package.json"
 pi_version() { sed -n 's/^[[:space:]]*"version": *"\([^"]*\)".*/\1/p' "$PI_PKG" 2>/dev/null | head -n 1 || true; }
 NEED_PI=0; PI_CUR=""; PI_LATEST=""
@@ -1072,9 +1118,18 @@ if [ "$INSTALL_MY_SKILLS" = 1 ] && cck_ok; then
 elif [ "$MY_SKILLS_CHOSEN" = 0 ] && { cck_tool || cck_trigger; }; then RM_CCK=1; fi
 # Spicetify: the CLI and Marketplace follow their latest release, the theme its repository; Spotify is
 # themed again when any of them changed, the choice below changed, or Spotify updated itself (xpui.spa is back)
-SPICE_EXT="spicy-lyrics.mjs keyboardShortcut.js fullAppDisplay.js shuffle+.js trashbin.js"
-SPICE_EXT_DROP="popupLyrics.js" # added by an earlier version: no karaoke; lyrics-plus has it
-SPICE_APPS="marketplace lyrics-plus"
+SPICE_EXT=""; SPICE_APPS=""; SPICE_ON="" # chosen: extensions, custom apps, their labels
+SPICE_EXT_DROP="popupLyrics.js"; SPICE_APPS_DROP="" # left out (popupLyrics: added by an earlier version, no karaoke)
+for e in "${SPICE_ITEMS[@]}"; do
+  IFS='|' read -r nm kind lab _ <<< "$e"
+  if spice_off "$nm"; then
+    if [ "$kind" = app ]; then SPICE_APPS_DROP="$SPICE_APPS_DROP $nm"; else SPICE_EXT_DROP="$SPICE_EXT_DROP $nm"; fi
+  else
+    if [ "$kind" = app ]; then SPICE_APPS="${SPICE_APPS:+$SPICE_APPS }$nm"; else SPICE_EXT="${SPICE_EXT:+$SPICE_EXT }$nm"; fi
+    SPICE_ON="$SPICE_ON, $lab"
+  fi
+done
+SPICE_ON="Catppuccin Mocha$SPICE_ON"
 SPICE_STAMP="catppuccin mocha | $SPICE_APPS | $SPICE_EXT" # what an apply sets; kept in $STATE_DIR/spicetify
 NEED_SPICE=0; NEED_SPICE_MP=0; NEED_SPICE_THEME=0; NEED_SPICE_APPLY=0; SPICE_THEME_UPD=""; NEED_SPICY=0
 SPICE_CUR=""; SPICE_LATEST=""; SPICE_MP_CUR=""; SPICE_MP_LATEST=""
@@ -1084,11 +1139,12 @@ if [ "$INSTALL_SPICETIFY" = 1 ]; then
   outdated "$SPICE_CUR" "$SPICE_LATEST" && NEED_SPICE=1
   SPICE_MP_CUR="$(cat "$SPICE_CFG/CustomApps/marketplace/.dotfiles-version" 2>/dev/null || true)"
   SPICE_MP_LATEST="$(lookup_result marketplace)"
-  outdated "$SPICE_MP_CUR" "$SPICE_MP_LATEST" && NEED_SPICE_MP=1
+  spice_off marketplace || { outdated "$SPICE_MP_CUR" "$SPICE_MP_LATEST" && NEED_SPICE_MP=1; }
   if [ -d "$SPICE_THEME/.git" ]; then SPICE_THEME_UPD="$(lookup_result spice_theme)"; [ -z "$SPICE_THEME_UPD" ] || NEED_SPICE_THEME=1
   else NEED_SPICE_THEME=1; fi
   SPICY_NEW="$(lookup_result spicy)"; case "$SPICY_NEW" in *spicy-lyrics*) ;; *) SPICY_NEW="" ;; esac
-  if [ ! -f "$SPICE_CFG/Extensions/spicy-lyrics.mjs" ] \
+  if spice_off spicy-lyrics.mjs; then :
+  elif [ ! -f "$SPICE_CFG/Extensions/spicy-lyrics.mjs" ] \
      || { [ -n "$SPICY_NEW" ] && [ "$SPICY_NEW" != "$(cat "$SPICE_CFG/Extensions/spicy-lyrics.mjs")" ]; }; then NEED_SPICY=1; fi
   if [ $((NEED_SPICE + NEED_SPICE_MP + NEED_SPICE_THEME + NEED_SPICY)) -gt 0 ] || ! spot_themed \
      || [ "$(cat "$STATE_DIR/spicetify" 2>/dev/null || true)" != "$SPICE_STAMP" ]; then NEED_SPICE_APPLY=1; fi
@@ -1191,7 +1247,7 @@ for i in ${REL_ON[@]+"${REL_ON[@]}"}; do
 done
 [ "$NEED_SSHCFG" = 1 ] && user_plan "~/.ssh/config" "a Host * block at the end: TsshdPath ~/.local/bin/tsshd (for tssh --udp)"
 [ "$NEED_PY" = 1 ]       && user_plan "Python" "$(change "$PY_CUR" "$PY_LATEST" "with uv, python3 in ~/.local/bin")"
-[ "$NEED_DOTFILES" = 1 ] && user_plan "dotfiles" "$(change "$DF_CUR" "$DF_LATEST" "copied into ~/.config/nvim, ~/.tmux.conf.local, ...")"
+[ "$NEED_DOTFILES" = 1 ] && user_plan "dotfiles" "$(change "$DF_CUR" "$DF_LATEST" "copied into $DF_WHERE")"
 [ "$NEED_OMT" = 1 ]      && user_plan "Oh my tmux!" "new, latest commit"
 if [ -n "$OMT_UPD" ]; then set -- $OMT_UPD; user_plan "Oh my tmux!" "$1 -> $2 ($3 new commits)"; fi
 [ "$NEED_LAZY" = 1 ]     && user_plan "nvim plugins" "new, LazyVim, LSP servers, formatters, parsers (latest)"
@@ -1202,7 +1258,7 @@ if [ "$NEED_SPICE_THEME" = 1 ]; then
   else user_plan "Catppuccin for Spotify" "new, latest commit, Mocha"; fi
 fi
 [ "$NEED_SPICY" = 1 ]    && user_plan "Spicy Lyrics" "new, ~/.config/spicetify/Extensions: karaoke lyrics, also in a floating window (it updates itself)"
-[ "$NEED_SPICE_APPLY" = 1 ] && user_plan "Spotify" "themed with Spicetify: Catppuccin Mocha, Marketplace, lyrics-plus, ${SPICE_EXT// /, }"
+[ "$NEED_SPICE_APPLY" = 1 ] && user_plan "Spotify" "themed with Spicetify: $SPICE_ON"
 [ "$NEED_PI" = 1 ]       && user_plan "pi" "$(change "$PI_CUR" "$PI_LATEST" "~/.local/opt/pi")"
 [ "$NEED_CLAUDE" = 1 ]   && user_plan "Claude Code" "$(change "$CLAUDE_CUR" "$CLAUDE_LATEST" "~/.local/bin")"
 if [ -n "$MISS_PLUGINS" ]; then
@@ -1213,7 +1269,7 @@ fi
 [ "$NEED_CCK" = 1 ] && user_plan "cck" "restarts idle Claude Code sessions after a $MY_SKILLS_MP update (uv tool, systemd user units)"
 [ "$RM_CCK" = 1 ] && user_plan "cck" "My Claude skills off: cck trigger remove, uv tool uninstall cck"
 CLAUDE_SETTINGS="$HOME/.claude/settings.json"
-NEED_CLAUDE_ATTR=0; NEED_CLAUDE_PUSH=0; NEED_GIT_HOOK=0
+NEED_CLAUDE_ATTR=0; NEED_CLAUDE_PUSH=0; NEED_GIT_HOOK=0; RM_GIT_HOOK=0
 GIT_HOOKS="$STATE_DIR/git/hooks"
 if [ "$INSTALL_CLAUDE" = 1 ]; then
   if ! grep -qs '"attribution"' "$CLAUDE_SETTINGS" || ! grep -qs '"sessionUrl"' "$CLAUDE_SETTINGS"; then
@@ -1232,7 +1288,11 @@ if [ "$INSTALL_CLAUDE" = 1 ] && grep -qs 'claude-ntfy.js' "$CLAUDE_SETTINGS"; th
 fi
 if [ "$INSTALL_CLAUDE" = 1 ]; then
   v="$(gitg config --global core.hooksPath 2>/dev/null || true)"
-  if [ -z "$v" ]; then
+  if [ "$CLAUDE_GIT_HOOK" = 0 ]; then
+    if [ "$v" = "$GIT_HOOKS" ]; then # only ours is taken away
+      RM_GIT_HOOK=1; user_plan "git commit-msg hook" "removed: git config --global --unset core.hooksPath"
+    fi
+  elif [ -z "$v" ]; then
     NEED_GIT_HOOK=1
     user_plan "git commit-msg hook" "remove Claude co-author lines from every commit (git config --global core.hooksPath)"
   elif [ "$v" != "$GIT_HOOKS" ]; then
@@ -1578,9 +1638,11 @@ install_tree() {
   done < <(cd "$src" && find . -type f | LC_ALL=C sort)
 }
 has find || die "find is missing (package findutils), it is needed to copy the config"
-install_tree "$SRC/nvim" "$CONFIG_HOME/nvim" nvim lazyvim.json
-[ -f "$CONFIG_HOME/nvim/init.lua" ] || die "could not copy the nvim config to $CONFIG_HOME/nvim"
-install_file "$SRC/tmux/tmux.conf.local" "$HOME/.tmux.conf.local" tmux.conf.local
+if [ "$INSTALL_NVIM" = 1 ]; then
+  install_tree "$SRC/nvim" "$CONFIG_HOME/nvim" nvim lazyvim.json
+  [ -f "$CONFIG_HOME/nvim/init.lua" ] || die "could not copy the nvim config to $CONFIG_HOME/nvim"
+fi
+[ "$INSTALL_TMUX" = 1 ] && install_file "$SRC/tmux/tmux.conf.local" "$HOME/.tmux.conf.local" tmux.conf.local
 install_file "$SRC/shell/env.sh" "$STATE_DIR/env.sh" env.sh
 if [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TSC_MODE" = user ]; then
   install_file "$SRC/tailscale/tailscale-user" "$LOCAL_BIN/tailscale" tailscale-user
@@ -1604,7 +1666,7 @@ if [ "$USE_ITERM" = 1 ] && [ "$NEED_ITERM" = 0 ] && [ -f "$ITERM_PROFILES/dotfil
    && ! cmp -s "$SRC/iterm2/dotfiles.json" "$ITERM_PROFILES/dotfiles.json"; then ITERM_UPD=1; fi
 if [ "$DF_CUR" != "${SRC_VER:0:7}" ] || [ "$CHANGED" -gt 0 ]; then
   if [ -n "$DF_CUR" ]; then did "dotfiles $DF_CUR -> ${SRC_VER:0:7} ($CHANGED files changed)"
-  else did "dotfiles ${SRC_VER:0:7} (in ~/.config/nvim, ~/.tmux.conf.local, ~/.config/dotfiles)"; fi
+  else did "dotfiles ${SRC_VER:0:7} (in $DF_WHERE)"; fi
 fi
 printf '%s\n' "$SRC_VER" > "$STATE_DIR/version"
 link() { # link SRC DST: a symlink; an existing file, or a link elsewhere, is set aside first
@@ -1615,7 +1677,8 @@ link() { # link SRC DST: a symlink; an existing file, or a link elsewhere, is se
   fi
   ln -sfn "$src" "$dst"
 }
-if [ "$NEED_OMT" = 0 ]; then
+if [ "$INSTALL_TMUX" = 0 ]; then :
+elif [ "$NEED_OMT" = 0 ]; then
   if git -C "$OH_MY_TMUX" pull --ff-only -q; then
     if [ -n "$OMT_UPD" ]; then set -- $OMT_UPD; did "Oh my tmux! $1 -> $2"; fi
   else warn "could not update Oh my tmux!"; fi
@@ -1623,7 +1686,7 @@ else
   if git clone -q https://github.com/gpakosz/.tmux "$OH_MY_TMUX"; then did "Oh my tmux! $(git -C "$OH_MY_TMUX" rev-parse --short HEAD)"
   else failed "Oh my tmux! (git clone https://github.com/gpakosz/.tmux)"; fi
 fi
-[ -f "$OH_MY_TMUX/.tmux.conf" ] && link "$OH_MY_TMUX/.tmux.conf" "$HOME/.tmux.conf"
+[ "$INSTALL_TMUX" = 1 ] && [ -f "$OH_MY_TMUX/.tmux.conf" ] && link "$OH_MY_TMUX/.tmux.conf" "$HOME/.tmux.conf"
 SOURCE_LINE="[ -f \"$STATE_DIR/env.sh\" ] && . \"$STATE_DIR/env.sh\" # dotfiles"
 for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
   case "$rc" in
@@ -1763,12 +1826,13 @@ job_spicetify() { # Spicetify CLI, Marketplace and the Catppuccin theme, then Sp
   a=(); for v in $SPICE_APPS; do a+=(custom_apps "$v"); done
   for v in $SPICE_EXT; do a+=(extensions "$v"); done
   for v in $SPICE_EXT_DROP; do a+=(extensions "$v-"); done # NAME- takes it out of the list
+  for v in $SPICE_APPS_DROP; do a+=(custom_apps "$v-"); done
   "$sp" -q config "${a[@]}" || true # "already in the list" is not an error
   # Spotify as installed (or after it updated itself): back it up first; else apply alone. -n: Spotify is not restarted
   if [ -f "$SPOT_DIR/Apps/xpui.spa" ]; then "$sp" -n backup apply </dev/null || true; else "$sp" -n apply </dev/null || true; fi
   if spot_themed; then
     echo "$SPICE_STAMP" > "$STATE_DIR/spicetify"
-    did "Spotify themed: Catppuccin Mocha, Marketplace, lyrics-plus, ${SPICE_EXT// /, }"
+    did "Spotify themed: $SPICE_ON"
   else failed "Spicetify on Spotify (spicetify apply, see the log)"; fi
 }
 job_ssh() { # tssh / trzsz settings and the ~/.ssh/config line for tsshd
@@ -2176,6 +2240,9 @@ job_claude_plugins() {
   if [ "$NEED_GIT_HOOK" = 1 ]; then
     if gitg config --global core.hooksPath "$GIT_HOOKS"; then did "git commit-msg hook (core.hooksPath $GIT_HOOKS)"
     else failed "git commit-msg hook"; fi
+  elif [ "$RM_GIT_HOOK" = 1 ]; then
+    if gitg config --global --unset core.hooksPath; then did "git commit-msg hook: removed (core.hooksPath unset)"
+    else failed "git commit-msg hook removal (git config --global --unset core.hooksPath)"; fi
   fi
   if has claude; then
     step "Adding Claude Code plugins"
@@ -2222,14 +2289,18 @@ fi
 [ "$INSTALL_CLAUDE" = 1 ] && [ "$NEED_CLAUDE" = 1 ] && job claude "Claude Code" job_claude
 jobs_wait
 hash -r
-has nvim || die "Neovim is not installed"
-v="$(nvim --version 2>/dev/null | sed -n 1p)"
-[ -n "$v" ] && ! nvim_ok && warn "$v < 0.11, the config needs 0.11+"
-node_ok || warn "Node.js >= 18 not found, JS-based LSPs (pyright, ts_ls...) will fail"
+if [ "$INSTALL_NVIM" = 1 ]; then
+  has nvim || die "Neovim is not installed"
+  v="$(nvim --version 2>/dev/null | sed -n 1p)"
+  [ -n "$v" ] && ! nvim_ok && warn "$v < 0.11, the config needs 0.11+"
+  node_ok || warn "Node.js >= 18 not found, JS-based LSPs (pyright, ts_ls...) will fail"
+fi
 # shellcheck source=shell/env.sh
 . "$STATE_DIR/env.sh"; hash -r
 
 # ---------- nvim plugins, LSP servers, treesitter parsers (all headless) ----------
+if [ "$INSTALL_NVIM" = 0 ]; then :
+else
 step "Installing and updating nvim plugins (LazyVim, up to a minute)"
 if with_timeout 900 env DOTFILES_HEADLESS_INSTALL=1 nvim --headless "+Lazy! sync" +qa </dev/null > "$TMP/lazy.log" 2>&1; then
   tr -d '\r' < "$TMP/lazy.log" >> "$INSTALL_LOG" || true
@@ -2257,6 +2328,7 @@ else
 fi
 job mason "LSP servers and formatters" job_mason
 job parsers "Treesitter parsers" job_parsers
+fi # Neovim
 [ "$NEED_PI" = 1 ] && job pi "pi" job_pi # after Node.js (installed in the first round)
 [ "$INSTALL_CLAUDE" = 1 ] && job claude_plugins "Claude Code plugins" job_claude_plugins
 [ "$RM_CCK" = 1 ] && job cck "cck" job_cck_remove
@@ -2346,7 +2418,10 @@ if [ ${#FAILED[@]} -gt 0 ]; then
     NEXT+=("Free some space or grow the disk (df -h ~; du -sh ~/.cache ~/.local/share/* | sort -h), then run this again: the items under Not installed failed for lack of space")
   fi
 fi
-NEXT+=("Open a new shell, then run nvim or tmux (:checkhealth and :Mason show the details)")
+if [ "$INSTALL_NVIM" = 1 ] && [ "$INSTALL_TMUX" = 1 ]; then NEXT+=("Open a new shell, then run nvim or tmux (:checkhealth and :Mason show the details)")
+elif [ "$INSTALL_NVIM" = 1 ]; then NEXT+=("Open a new shell, then run nvim (:checkhealth and :Mason show the details)")
+elif [ "$INSTALL_TMUX" = 1 ]; then NEXT+=("Open a new shell, then run tmux")
+else NEXT+=("Open a new shell (fzf: Ctrl-R, Ctrl-T, Alt-C)"); fi
 [ "$GH_SIGNIN" = 1 ] && NEXT+=("Sign in to GitHub: gh auth login")
 [ -n "$TSC_UP_CMD" ] && NEXT+=("Connect Tailscale: $TSC_UP_CMD")
 if [ "$INSTALL_PI" = 1 ] && [ -z "$PI_CUR" ] && [ -x "$LOCAL_BIN/pi" ]; then
@@ -2361,14 +2436,15 @@ if [ "$TSC_NO_SERVICE" = 1 ]; then
 fi
 NEXT+=(${TERM_NEXT[@]+"${TERM_NEXT[@]}"})
 if [ "$INSTALL_SPICETIFY" = 1 ] && [ "$NEED_SPICE_APPLY" = 1 ] && spot_themed; then
-  NEXT+=("Spotify: restart it, then Settings > Catppuccin > Accent: Blue (as in tmux); Marketplace is in its sidebar")
+  v=""; spice_off marketplace || v="; Marketplace is in its sidebar"
+  NEXT+=("Spotify: restart it, then Settings > Catppuccin > Accent: Blue (as in tmux)$v")
   NEXT+=("  When Spotify updates itself and loses the theme, run this installer again (or: spicetify backup apply)")
 fi
 [ "${DOCKER_RELOGIN:-0}" = 1 ] && NEXT+=("Docker: log out and back in (or run: newgrp docker), then docker runs without sudo")
 [ "${DOCKER_NO_SERVICE:-0}" = 1 ] && NEXT+=("Docker: no systemd here, so the daemon was not started (run: sudo dockerd &)")
 [ "${docker_ok:-0}" = 1 ] && [ "$PM" = brew ] && NEXT+=("Docker: open Docker Desktop once (Applications) to finish its setup")
 if [ "$INSTALL_CLAUDE" = 1 ] && has claude; then
-  [ "$NEED_CLAUDE" = 1 ] && [ -z "$CLAUDE_CUR" ] && NEXT+=("Run claude (or tmux prefix + A) and log in")
+  [ "$NEED_CLAUDE" = 1 ] && [ -z "$CLAUDE_CUR" ] && { if [ "$INSTALL_TMUX" = 1 ]; then NEXT+=("Run claude (or tmux prefix + A) and log in"); else NEXT+=("Run claude and log in"); fi; }
   step "Checking which Claude tools need a sign-in"
   v="$(cd "$HOME" && timeout_cmd 60 claude mcp list 2>/dev/null || true)"
   v="$(printf '%s\n' "$v" | grep -i 'auth' | sed 's/: .*//' | tr -d '\r' || true)"

@@ -191,6 +191,33 @@ jobs:
       - name: report failure
         if: failure() || cancelled()
         run: bash ci/annotate.sh "$RUNNER_TEMP"
+  minimal:
+    name: no Neovim, no tmux
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 20
+    steps:
+      - name: a user with sudo
+        run: |
+          apt-get update && apt-get install -y sudo git ca-certificates curl
+          useradd -m -s /bin/bash alice && echo 'alice ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/alice
+      - uses: actions/checkout@v5
+      - name: install.sh without Neovim and tmux
+        timeout-minutes: 15
+        shell: bash -o pipefail {0}
+        run: |
+          cp -r "$GITHUB_WORKSPACE" /home/alice/dotfiles && chown -R alice:alice /home/alice/dotfiles
+          su - alice -c "INSTALL_NVIM=0 INSTALL_TMUX=0 INSTALL_CLAUDE=0 INSTALL_PI=0 DOTFILES_DIR=/home/alice/dotfiles bash /home/alice/dotfiles/install.sh" 2>&1 | tee "$RUNNER_TEMP/install.log"
+      - name: nothing of Neovim or tmux was installed
+        run: |
+          for c in nvim tmux node tree-sitter lazygit gcc clangd; do
+            if su - alice -c "bash -lc 'command -v $c'"; then echo "::error::$c was installed"; exit 1; fi
+          done
+          ! test -e /home/alice/.config/nvim && ! test -e /home/alice/.tmux.conf.local && ! test -e /home/alice/.local/share/oh-my-tmux
+          su - alice -c "bash -lc 'command -v fzf rg uv'"
+      - name: report failure
+        if: failure() || cancelled()
+        run: bash ci/annotate.sh "$RUNNER_TEMP"
   one-liner:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
