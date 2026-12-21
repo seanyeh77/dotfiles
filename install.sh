@@ -414,10 +414,15 @@ spot_writable() { # can this user change Spotify's app files (spicetify backup /
   [ -w "$SPOT_DIR" ] && [ -w "$SPOT_DIR/Apps" ] || return 1
   for f in "$SPOT_DIR/Apps"/*; do [ ! -e "$f" ] || [ -w "$f" ] || return 1; done
 }
+spot_loose() { # writable for a group or others (Spicetify's own guide says chmod a+wr; an older install, g+w)
+  [ -n "$( { find "$SPOT_DIR" -maxdepth 0 \( -perm -020 -o -perm -002 \) -print
+             find "$SPOT_DIR/Apps" \( -perm -020 -o -perm -002 \) -print; } 2>/dev/null | head -n 1)" ]
+}
+sudo_none() { [ "$SUDO_OK" = 0 ] || { [ "$PM" = brew ] && [ "${NO_SUDO:-0}" = 1 ]; }; }
 if [ -n "$SPOT_DIR" ] && ! spot_writable; then
-  if [ "$SUDO_OK" = 0 ] || { [ "$PM" = brew ] && [ "${NO_SUDO:-0}" = 1 ]; }; then
-    SPOT_BLOCK="Spotify's folder is not writable for you, and changing that needs sudo"
-  else SPOT_FIX=1; fi # made writable (sudo) when chosen
+  if sudo_none; then SPOT_BLOCK="Spotify's folder is not writable for you, and changing that needs sudo"
+  else SPOT_FIX=1; fi # given to you (sudo) when chosen
+elif [ -n "$SPOT_DIR" ] && spot_loose && ! sudo_none; then SPOT_FIX=1 # others could change what Spotify runs as you
 fi
 USE_ITERM=0; USE_GHOSTTY=0
 if [ "$OS" = Darwin ]; then
@@ -1160,7 +1165,7 @@ elif [ "$INSTALL_TAILSCALE" = 1 ] && [ -z "$TSC_CLI" ]; then
 fi
 ARCH_UPG=0; [ "$PM" = pacman ] && { [ "$NEED_OS" = 1 ] || [ "$NEED_DOCKER" = 1 ] || [ "$NEED_TSC" = 1 ]; } && ARCH_UPG=1
 [ "$ARCH_UPG" = 1 ] && sys_plan "system upgrade" "pacman -Syu: Arch supports installing only on an up-to-date system"
-[ "$SPOT_FIX" = 1 ] && { NEED_SYS=1; sys_plan "Spotify's folder" "give $SPOT_DIR to $(id -un) (owner), so Spicetify can change it (again after each Spotify update)"; }
+[ "$SPOT_FIX" = 1 ] && { NEED_SYS=1; sys_plan "Spotify's folder" "give $SPOT_DIR to $(id -un) (owner, not writable for others), so Spicetify can change it (again after each Spotify update)"; }
 [ "$NEED_DOCKER_GROUP" = 1 ] && sys_plan "docker group" "add $(id -un), to run docker without sudo (takes effect at your next login)"
 NPM_FIX=0
 if [ "$(id -u)" -ne 0 ] && [ -d "$HOME/.npm" ] && [ -n "$(find "$HOME/.npm" ! -user "$(id -u)" -print 2>/dev/null | head -n 1 || true)" ]; then
@@ -1507,7 +1512,7 @@ if [ "$SPOT_FIX" = 1 ]; then
   # accounts change code that Spotify runs as you
   u="$(id -un)"
   if [ "$SUDO_OK" = 1 ] && [ "$BREW_SUDO_OFF" = 0 ] && on_screen sudo chown "$u" "$SPOT_DIR" && sudo chown -R "$u" "$SPOT_DIR/Apps" \
-     && sudo chmod u+w "$SPOT_DIR" && sudo chmod -R u+w "$SPOT_DIR/Apps" && spot_writable; then
+     && sudo chmod u+w,go-w "$SPOT_DIR" && sudo chmod -R u+w,go-w "$SPOT_DIR/Apps" && spot_writable && ! spot_loose; then
     sys_did "Spotify's folder: owned by $u ($SPOT_DIR)"
   else
     failed "Spicetify (Spotify's folder $SPOT_DIR is not writable for you; needs sudo)"; NEED_SPICE_APPLY=0
