@@ -390,6 +390,35 @@ elif [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then TSC_CLI=/
 if [ "$SUDO_OK" = 0 ] && [ "$TSC_MODE" = system ]; then
   case "${TSC_CLI:-}" in ""|"$HOME"/*) TSC_MODE=user; TSC_CLI="" ;; esac
 fi
+# Spicetify: Spotify's desktop app in Catppuccin Mocha, with Marketplace and a few extensions. Offered only
+# where Spotify is installed: SPOT_DIR is its folder (the one holding Apps), SPOT_BLOCK why it cannot be changed
+SPOT_DIR=""; SPOT_PREFS="$CONFIG_HOME/spotify/prefs"; SPOT_BLOCK=""; SPOT_FIX=0
+if [ "$OS" = Darwin ]; then
+  for d in /Applications/Spotify.app "$HOME/Applications/Spotify.app"; do
+    [ -d "$d/Contents/Resources/Apps" ] && { SPOT_DIR="$d/Contents/Resources"; break; }
+  done
+  SPOT_PREFS="$HOME/Library/Application Support/Spotify/prefs"
+elif [ "$ARCH" = amd64 ]; then # Spotify and Spicetify have no Linux arm64 build
+  for d in /opt/spotify /usr/share/spotify /usr/lib/spotify /usr/libexec/spotify \
+           "$HOME/.local/share/flatpak/app/com.spotify.Client/current/active/files/extra/share/spotify" \
+           /var/lib/flatpak/app/com.spotify.Client/current/active/files/extra/share/spotify; do
+    [ -d "$d/Apps" ] || continue
+    SPOT_DIR="$(CDPATH='' cd -- "$d" && pwd -P)" # flatpak's path holds links: chgrp the real folder
+    case "$d" in *flatpak*) SPOT_PREFS="$HOME/.var/app/com.spotify.Client/config/spotify/prefs" ;; esac
+    break
+  done
+  [ -z "$SPOT_DIR" ] && [ -d /snap/spotify ] && SPOT_BLOCK="Spotify's snap cannot be changed: install its deb or flatpak instead"
+fi
+spot_writable() { # can this user change Spotify's app files (spicetify backup / apply)
+  local f
+  [ -w "$SPOT_DIR" ] && [ -w "$SPOT_DIR/Apps" ] || return 1
+  for f in "$SPOT_DIR/Apps"/*; do [ ! -e "$f" ] || [ -w "$f" ] || return 1; done
+}
+if [ -n "$SPOT_DIR" ] && ! spot_writable; then
+  if [ "$SUDO_OK" = 0 ] || { [ "$PM" = brew ] && [ "${NO_SUDO:-0}" = 1 ]; }; then
+    SPOT_BLOCK="Spotify's folder is not writable for you, and changing that needs sudo"
+  else SPOT_FIX=1; fi # made writable (sudo) when chosen
+fi
 USE_ITERM=0; USE_GHOSTTY=0
 if [ "$OS" = Darwin ]; then
   case "${DOTFILES_TERMINAL:-}" in
@@ -417,7 +446,7 @@ ANSWERS="$STATE_DIR/answers"
 SAVED_ANSWERS=0
 if [ "${DOTFILES_ASK:-0}" != 1 ] && [ -f "$ANSWERS" ]; then
   [ -z "${CLAUDE_PLUGINS+set}" ] && grep -q '^CLAUDE_PLUGINS=' "$ANSWERS" && PLUGINS_SAVED=1
-  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN; do
+  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY; do
     v="$(sed -n "s/^$k=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$ANSWERS" | tail -1)"
     if [ -z "$(eval "echo \${$k+set}")" ] && grep -q "^$k=" "$ANSWERS"; then eval "$k=\"\$v\""; SAVED_ANSWERS=1; fi
   done
@@ -441,6 +470,7 @@ fi
 for k in SETUP_SSH INSTALL_GH INSTALL_PI; do [ -n "${!k:-}" ] || OPEN=1; done
 [ -z "${INSTALL_TAILSCALE:-}" ] && OPEN=1
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${INSTALL_MY_SKILLS:-}" ] && OPEN=1
+[ -n "$SPOT_DIR" ] && [ -z "$SPOT_BLOCK" ] && [ -z "${INSTALL_SPICETIFY:-}" ] && OPEN=1
 M_ID=(); M_LABEL=(); M_DESC=(); M_KIND=(); M_ON=()
 m_add() { M_ID+=("$1"); M_LABEL+=("$2"); M_DESC+=("$3"); M_KIND+=("$4"); M_ON+=("$5"); }
 m_draw() { # m_draw CURSOR
@@ -536,6 +566,10 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   [ "$TSC_MODE" = user ] && d="no sudo: runs as you, in ~; reach the tailnet with tsproxy"
   m_add tailscale "Tailscale" "$d" main "${INSTALL_TAILSCALE:-0}"
   m_add tailscale-ssh "Tailscale SSH (--ssh)" "others on the tailnet ssh in, access set by its ACLs" sub "${TAILSCALE_SSH:-0}"
+  if [ -n "$SPOT_BLOCK" ]; then m_add spicetify "Spicetify" "$SPOT_BLOCK" off 0
+  elif [ -n "$SPOT_DIR" ]; then
+    m_add spicetify "Spicetify" "Spotify in Catppuccin Mocha: Marketplace, lyrics, Vim keys" main "${INSTALL_SPICETIFY:-0}"
+  fi
   m_run
   INSTALL_CLAUDE="$(m_value claude)"
   CLAUDE_PLUGINS=""
@@ -552,17 +586,22 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
     MY_SKILLS_KNOWN="$(echo $names)"
   fi
   INSTALL_TAILSCALE="$(m_value tailscale)"; TAILSCALE_SSH="$(m_value tailscale-ssh)"
+  sv_s=""; if [ -n "$SPOT_DIR" ] && [ -z "$SPOT_BLOCK" ]; then INSTALL_SPICETIFY="$(m_value spicetify)"; sv_s="$INSTALL_SPICETIFY"; fi
   SAVED_ANSWERS=0; ASKED=1
   sv_d=""; [ -n "$DOCKER_TODO" ] && [ "$DOCKER_BLOCKED" = 0 ] && sv_d="${INSTALL_DOCKER:-0}"
   sv_t=""; [ -n "$TERM_OFFER" ] && sv_t="${SETUP_TERMINAL:-1}"
   sv_f=""; [ "$FONT_OFFER" = 1 ] && sv_f="${INSTALL_FONT:-1}"
   mkdir -p "$STATE_DIR"
-  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\n' \
+  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\n' \
     "$INSTALL_CLAUDE" "$CLAUDE_PLUGINS" "$ALL_PLUGINS" "$sv_d" "$sv_t" "$sv_f" \
-    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" > "$ANSWERS"
+    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" "$sv_s" > "$ANSWERS"
 fi
 : "${INSTALL_CLAUDE:=0}" "${INSTALL_DOCKER:=0}" "${SETUP_TERMINAL:=1}" "${INSTALL_FONT:=1}" "${SETUP_SSH:=1}" \
-  "${INSTALL_GH:=1}" "${INSTALL_PI:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}"
+  "${INSTALL_GH:=1}" "${INSTALL_PI:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}" "${INSTALL_SPICETIFY:=0}"
+if [ "$INSTALL_SPICETIFY" = 1 ] && { [ -z "$SPOT_DIR" ] || [ -n "$SPOT_BLOCK" ]; }; then
+  warn "Spicetify skipped: ${SPOT_BLOCK:-the Spotify desktop app is not installed here}"; INSTALL_SPICETIFY=0
+fi
+[ "$INSTALL_SPICETIFY" = 1 ] || SPOT_FIX=0
 if [ "$INSTALL_CLAUDE" = 1 ]; then CLAUDE_PLUGINS="${CLAUDE_PLUGINS-$ALL_PLUGINS}"; else CLAUDE_PLUGINS=""; fi
 MY_SKILLS_CHOSEN="$INSTALL_MY_SKILLS" # turned off here (not by Claude Code being off): cck is removed
 [ "$INSTALL_CLAUDE" = 1 ] || INSTALL_MY_SKILLS=0
@@ -635,6 +674,7 @@ if [ "$USE_ITERM" = 1 ] || [ "$USE_GHOSTTY" = 1 ]; then CH="$CH $S_DOT terminal 
 [ "$INSTALL_MY_SKILLS" = 1 ] && CH="$CH $S_DOT my skills"
 [ "$INSTALL_GH" = 1 ] && CH="$CH $S_DOT gh"
 [ "$INSTALL_PI" = 1 ] && CH="$CH $S_DOT pi"
+[ "$INSTALL_SPICETIFY" = 1 ] && CH="$CH $S_DOT Spicetify"
 if [ "$INSTALL_TAILSCALE" = 1 ]; then
   tsc_where="${TSC_SERVER#*://}"
   [ "$TSC_MODE" = user ] && tsc_where="userspace${tsc_where:+, $tsc_where}"
@@ -887,6 +927,12 @@ lk_pi() { # latest version of pi on npm
   fetch_quiet "https://registry.npmjs.org/@mariozechner%2Fpi-coding-agent/latest" | grep -o '"version": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
 }
 [ "$INSTALL_PI" = 1 ] && lookup pi "pi" lk_pi
+SPICE_OPT="$LOCAL_OPT/spicetify"; SPICE_CFG="$CONFIG_HOME/spicetify"; SPICE_THEME="$DATA_HOME/catppuccin-spicetify"
+if [ "$INSTALL_SPICETIFY" = 1 ]; then
+  lookup spicetify "Spicetify" gh_latest spicetify/cli
+  lookup marketplace "Spicetify Marketplace" gh_latest spicetify/marketplace
+  [ -d "$SPICE_THEME/.git" ] && lookup spice_theme "Catppuccin for Spotify" git_update "$SPICE_THEME"
+fi
 [ -d "$OH_MY_TMUX/.git" ] && lookup omt "Oh my tmux!" git_update "$OH_MY_TMUX"
 if [ "$INSTALL_CLAUDE" = 1 ]; then
   lookup claude "Claude Code" lk_claude
@@ -1015,6 +1061,25 @@ DO_CCK=0; NEED_CCK=0; RM_CCK=0
 if [ "$INSTALL_MY_SKILLS" = 1 ] && cck_ok; then
   DO_CCK=1; { cck_tool && cck_trigger; } || NEED_CCK=1
 elif [ "$MY_SKILLS_CHOSEN" = 0 ] && { cck_tool || cck_trigger; }; then RM_CCK=1; fi
+# Spicetify: the CLI and Marketplace follow their latest release, the theme its repository; Spotify is
+# themed again when any of them changed, the choice below changed, or Spotify updated itself (xpui.spa is back)
+SPICE_EXT="keyboardShortcut.js fullAppDisplay.js shuffle+.js popupLyrics.js trashbin.js"
+SPICE_APPS="marketplace lyrics-plus"
+SPICE_STAMP="catppuccin mocha | $SPICE_APPS | $SPICE_EXT" # what an apply sets; kept in $STATE_DIR/spicetify
+NEED_SPICE=0; NEED_SPICE_MP=0; NEED_SPICE_THEME=0; NEED_SPICE_APPLY=0; SPICE_THEME_UPD=""
+SPICE_CUR=""; SPICE_LATEST=""; SPICE_MP_CUR=""; SPICE_MP_LATEST=""
+spot_themed() { [ -d "$SPOT_DIR/Apps/xpui" ] && [ ! -f "$SPOT_DIR/Apps/xpui.spa" ] && grep -qs spicetify "$SPOT_DIR/Apps/xpui/index.html"; }
+if [ "$INSTALL_SPICETIFY" = 1 ]; then
+  SPICE_CUR="$("$SPICE_OPT/spicetify" -v 2>/dev/null | head -n 1 || true)"; SPICE_LATEST="$(lookup_result spicetify)"
+  outdated "$SPICE_CUR" "$SPICE_LATEST" && NEED_SPICE=1
+  SPICE_MP_CUR="$(cat "$SPICE_CFG/CustomApps/marketplace/.dotfiles-version" 2>/dev/null || true)"
+  SPICE_MP_LATEST="$(lookup_result marketplace)"
+  outdated "$SPICE_MP_CUR" "$SPICE_MP_LATEST" && NEED_SPICE_MP=1
+  if [ -d "$SPICE_THEME/.git" ]; then SPICE_THEME_UPD="$(lookup_result spice_theme)"; [ -z "$SPICE_THEME_UPD" ] || NEED_SPICE_THEME=1
+  else NEED_SPICE_THEME=1; fi
+  if [ $((NEED_SPICE + NEED_SPICE_MP + NEED_SPICE_THEME)) -gt 0 ] || ! spot_themed \
+     || [ "$(cat "$STATE_DIR/spicetify" 2>/dev/null || true)" != "$SPICE_STAMP" ]; then NEED_SPICE_APPLY=1; fi
+fi
 
 # ---------- Plan ----------
 SYS_PLAN=(); USER_PLAN=()
@@ -1095,6 +1160,7 @@ elif [ "$INSTALL_TAILSCALE" = 1 ] && [ -z "$TSC_CLI" ]; then
 fi
 ARCH_UPG=0; [ "$PM" = pacman ] && { [ "$NEED_OS" = 1 ] || [ "$NEED_DOCKER" = 1 ] || [ "$NEED_TSC" = 1 ]; } && ARCH_UPG=1
 [ "$ARCH_UPG" = 1 ] && sys_plan "system upgrade" "pacman -Syu: Arch supports installing only on an up-to-date system"
+[ "$SPOT_FIX" = 1 ] && { NEED_SYS=1; sys_plan "Spotify's folder" "make $SPOT_DIR writable for group $(id -gn), so Spicetify can change it (again after each Spotify update)"; }
 [ "$NEED_DOCKER_GROUP" = 1 ] && sys_plan "docker group" "add $(id -un), to run docker without sudo (takes effect at your next login)"
 NPM_FIX=0
 if [ "$(id -u)" -ne 0 ] && [ -d "$HOME/.npm" ] && [ -n "$(find "$HOME/.npm" ! -user "$(id -u)" -print 2>/dev/null | head -n 1 || true)" ]; then
@@ -1116,6 +1182,13 @@ done
 [ "$NEED_OMT" = 1 ]      && user_plan "Oh my tmux!" "new, latest commit"
 if [ -n "$OMT_UPD" ]; then set -- $OMT_UPD; user_plan "Oh my tmux!" "$1 -> $2 ($3 new commits)"; fi
 [ "$NEED_LAZY" = 1 ]     && user_plan "nvim plugins" "new, LazyVim, LSP servers, formatters, parsers (latest)"
+[ "$NEED_SPICE" = 1 ]    && user_plan "Spicetify" "$(change "$SPICE_CUR" "$SPICE_LATEST" "~/.local/opt/spicetify, its own update check off")"
+[ "$NEED_SPICE_MP" = 1 ] && user_plan "Spicetify Marketplace" "$(change "$SPICE_MP_CUR" "$SPICE_MP_LATEST" "~/.config/spicetify/CustomApps")"
+if [ "$NEED_SPICE_THEME" = 1 ]; then
+  if [ -n "$SPICE_THEME_UPD" ]; then set -- $SPICE_THEME_UPD; user_plan "Catppuccin for Spotify" "$1 -> $2 ($3 new commits)"
+  else user_plan "Catppuccin for Spotify" "new, latest commit, Mocha"; fi
+fi
+[ "$NEED_SPICE_APPLY" = 1 ] && user_plan "Spotify" "themed with Spicetify: Catppuccin Mocha, Marketplace, lyrics-plus, ${SPICE_EXT// /, }"
 [ "$NEED_PI" = 1 ]       && user_plan "pi" "$(change "$PI_CUR" "$PI_LATEST" "~/.local/opt/pi")"
 [ "$NEED_CLAUDE" = 1 ]   && user_plan "Claude Code" "$(change "$CLAUDE_CUR" "$CLAUDE_LATEST" "~/.local/bin")"
 if [ -n "$MISS_PLUGINS" ]; then
@@ -1275,7 +1348,7 @@ BREW_SUDO_OFF=0; [ "$PM" = brew ] && [ "${NO_SUDO:-0}" = 1 ] && BREW_SUDO_OFF=1
 SUDO_EARLY=0
 [ "$NEED_SYS" = 1 ] && [ "$SUDO_OK" = 2 ] && SUDO_EARLY=1
 [ "$TSC_CONNECT" = 1 ] && [ "$TSC_MODE" = system ] && [ "$(id -u)" -ne 0 ] && [ "$SUDO_OK" != 0 ] && SUDO_EARLY=1
-[ "$PM" = brew ] && [ "$BREW_SUDO_OFF" = 0 ] && { [ "$NPM_FIX" = 1 ] || [ "$NEED_TSC" = 1 ]; } && SUDO_EARLY=1
+[ "$PM" = brew ] && [ "$BREW_SUDO_OFF" = 0 ] && { [ "$NPM_FIX" = 1 ] || [ "$NEED_TSC" = 1 ] || [ "$SPOT_FIX" = 1 ]; } && SUDO_EARLY=1
 if [ "$SUDO_EARLY" = 1 ] && [ "$(id -u)" -ne 0 ]; then
   if ! sudo -n true 2>/dev/null && [ "$HAS_TTY" = 1 ]; then
     if [ "$UI" = 1 ]; then printf '  %ssudo is used only for the system changes listed above%s\n' "$D" "$N" >&3; fi
@@ -1426,6 +1499,16 @@ if [ "$NPM_FIX" = 1 ]; then
     sys_did "~/.npm belongs to you again (npm and Mason can write to it)"
   else
     failed "npm cache ~/.npm is owned by root, so npm-based LSP servers fail (run: sudo chown -R $(id -un) ~/.npm)"
+  fi
+fi
+if [ "$SPOT_FIX" = 1 ]; then
+  step "Letting Spicetify change Spotify"
+  g="$(id -gn)"
+  if [ "$SUDO_OK" = 1 ] && [ "$BREW_SUDO_OFF" = 0 ] && on_screen sudo chgrp "$g" "$SPOT_DIR" && sudo chgrp -R "$g" "$SPOT_DIR/Apps" \
+     && sudo chmod g+w "$SPOT_DIR" && sudo chmod -R g+w "$SPOT_DIR/Apps" && spot_writable; then
+    sys_did "Spotify's folder: writable for group $g ($SPOT_DIR)"
+  else
+    failed "Spicetify (Spotify's folder $SPOT_DIR is not writable for you; needs sudo)"; NEED_SPICE_APPLY=0
   fi
 fi
 if ! has fd && has fdfind; then ln -sf "$(command -v fdfind)" "$LOCAL_BIN/fd"; fi
@@ -1603,6 +1686,64 @@ job_rel() { # job_rel INDEX: one tool of REL_TOOLS, from its GitHub release
     for f in $files; do [ ! -f "$d/$dir/$f" ] || mv -f "$d/$dir/$f" "$LOCAL_BIN/$f"; done
     did "$label $ver${cur:+ (was $cur)}"
   else failed "$label ($ver)"; fi
+}
+job_spicetify() { # Spicetify CLI, Marketplace and the Catppuccin theme, then Spotify themed with them
+  local v os=linux d sp="$SPICE_OPT/spicetify" a
+  if [ "$NEED_SPICE" = 1 ]; then
+    v="$SPICE_LATEST"; [ -n "$v" ] || v="$(gh_latest spicetify/cli)"
+    step "Installing Spicetify${v:+ $v} in ~/.local/opt/spicetify"
+    [ -n "$v" ] || { failed "Spicetify (could not look up the latest release)"; return 0; }
+    [ "$OS" = Darwin ] && os=darwin
+    d="$TMP/spicetify"; rm -rf "$d" && mkdir -p "$d"
+    # the official installer asks GitHub's API for the version, which fails once the API's limit is hit: not used
+    fetch "https://github.com/spicetify/cli/releases/download/$v/spicetify-${v#v}-$os-$ARCH.tar.gz" "$d.tgz"
+    tar -C "$d" -xzf "$d.tgz" && [ -x "$d/spicetify" ] || { failed "Spicetify $v (the download is not a Spicetify release)"; return 0; }
+    rm -rf "$SPICE_OPT" && mv "$d" "$SPICE_OPT"
+    # a script, not a link: spicetify finds its Extensions and CustomApps next to the real file
+    printf '#!/bin/sh\n# dotfiles: Spicetify in ~/.local/opt/spicetify\nexec "%s" "$@"\n' "$sp" > "$LOCAL_BIN/spicetify"
+    chmod +x "$LOCAL_BIN/spicetify"
+    did "Spicetify ${v#v}${SPICE_CUR:+ (was $SPICE_CUR)}"
+  fi
+  [ -x "$sp" ] || return 0
+  if [ "$NEED_SPICE_THEME" = 1 ]; then
+    step "Getting Catppuccin for Spotify"
+    if [ -d "$SPICE_THEME/.git" ]; then
+      if git -C "$SPICE_THEME" pull --ff-only -q; then set -- $SPICE_THEME_UPD; did "Catppuccin for Spotify $1 -> $2"
+      else warn "could not update Catppuccin for Spotify ($SPICE_THEME)"; fi
+    elif git clone -q https://github.com/catppuccin/spicetify "$SPICE_THEME"; then
+      did "Catppuccin for Spotify $(git -C "$SPICE_THEME" rev-parse --short HEAD)"
+    else failed "Catppuccin for Spotify (git clone https://github.com/catppuccin/spicetify)"; return 0; fi
+  fi
+  mkdir -p "$SPICE_CFG/Themes" "$SPICE_CFG/CustomApps"
+  link "$SPICE_THEME/catppuccin" "$SPICE_CFG/Themes/catppuccin"
+  if [ "$NEED_SPICE_MP" = 1 ]; then
+    v="$SPICE_MP_LATEST"; [ -n "$v" ] || v="$(gh_latest spicetify/marketplace)"
+    step "Installing Spicetify Marketplace${v:+ $v}"
+    d="$TMP/marketplace"; rm -rf "$d" && mkdir -p "$d"
+    if [ -n "$v" ] && fetch_once "https://github.com/spicetify/marketplace/releases/download/$v/marketplace.zip" "$d.zip" \
+       && unzip -q -o "$d.zip" -d "$d" && [ -f "$d/marketplace-dist/index.js" ]; then
+      echo "$v" > "$d/marketplace-dist/.dotfiles-version"
+      rm -rf "$SPICE_CFG/CustomApps/marketplace" && mv "$d/marketplace-dist" "$SPICE_CFG/CustomApps/marketplace"
+      did "Spicetify Marketplace $v${SPICE_MP_CUR:+ (was $SPICE_MP_CUR)}"
+    else failed "Spicetify Marketplace${v:+ $v} (download)"; fi
+  fi
+  [ "$NEED_SPICE_APPLY" = 1 ] || return 0
+  step "Theming Spotify (spicetify apply)"
+  if [ ! -f "$SPOT_PREFS" ]; then
+    failed "Spicetify on Spotify (Spotify has not run yet: open it once and sign in, then run this again)"; return 0
+  fi
+  # check_spicetify_update 0: no "Cannot fetch latest release info" (GitHub's API limit); this installer updates it
+  "$sp" -q config spotify_path "$SPOT_DIR" prefs_path "$SPOT_PREFS" check_spicetify_update 0 \
+    current_theme catppuccin color_scheme mocha inject_css 1 inject_theme_js 1 replace_colors 1 overwrite_assets 1
+  a=(); for v in $SPICE_APPS; do a+=(custom_apps "$v"); done
+  for v in $SPICE_EXT; do a+=(extensions "$v"); done
+  "$sp" -q config "${a[@]}" || true # "already in the list" is not an error
+  # Spotify as installed (or after it updated itself): back it up first; else apply alone. -n: Spotify is not restarted
+  if [ -f "$SPOT_DIR/Apps/xpui.spa" ]; then "$sp" -n backup apply </dev/null || true; else "$sp" -n apply </dev/null || true; fi
+  if spot_themed; then
+    echo "$SPICE_STAMP" > "$STATE_DIR/spicetify"
+    did "Spotify themed: Catppuccin Mocha, Marketplace, lyrics-plus, ${SPICE_EXT// /, }"
+  else failed "Spicetify on Spotify (spicetify apply, see the log)"; fi
 }
 job_ssh() { # tssh / trzsz settings and the ~/.ssh/config line for tsshd
   if [ "$SETUP_SSH" = 1 ] && { [ "$OS" = Darwin ] || [ -d "$HOME/Downloads" ]; }; then
@@ -2043,6 +2184,7 @@ job_claude_plugins() {
 { [ "$NEED_UV" = 1 ] || [ "$NEED_PY" = 1 ]; } && job uv "uv and Python" job_uv
 for i in ${REL_ON[@]+"${REL_ON[@]}"}; do [ "${REL_NEED[i]}" = 0 ] || job "rel_$i" "${REL_TOOLS[$i]%%|*}" job_rel "$i"; done
 [ "$NEED_TSC_USER" = 1 ] && job tailscale "Tailscale" job_tailscale
+[ $((NEED_SPICE + NEED_SPICE_MP + NEED_SPICE_THEME + NEED_SPICE_APPLY)) -gt 0 ] && job spicetify "Spicetify" job_spicetify
 SSH_TODO="$NEED_SSHCFG"
 if [ "$SETUP_SSH" = 1 ] && { [ "$OS" = Darwin ] || [ -d "$HOME/Downloads" ]; } \
    && { [ ! -e "$HOME/.trzsz.conf" ] || { [ ! -e "$HOME/.tssh.conf" ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/tssh/tssh.conf" ]; }; }; then
@@ -2192,6 +2334,10 @@ if [ "$TSC_NO_SERVICE" = 1 ]; then
   NEXT+=("Tailscale: start tailscaled ($v), then run this installer again to connect")
 fi
 NEXT+=(${TERM_NEXT[@]+"${TERM_NEXT[@]}"})
+if [ "$INSTALL_SPICETIFY" = 1 ] && [ "$NEED_SPICE_APPLY" = 1 ] && spot_themed; then
+  NEXT+=("Spotify: restart it, then Settings > Catppuccin > Accent: Blue (as in tmux); Marketplace is in its sidebar")
+  NEXT+=("  When Spotify updates itself and loses the theme, run this installer again (or: spicetify backup apply)")
+fi
 [ "${DOCKER_RELOGIN:-0}" = 1 ] && NEXT+=("Docker: log out and back in (or run: newgrp docker), then docker runs without sudo")
 [ "${DOCKER_NO_SERVICE:-0}" = 1 ] && NEXT+=("Docker: no systemd here, so the daemon was not started (run: sudo dockerd &)")
 [ "${docker_ok:-0}" = 1 ] && [ "$PM" = brew ] && NEXT+=("Docker: open Docker Desktop once (Applications) to finish its setup")

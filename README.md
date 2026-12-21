@@ -2,7 +2,7 @@
 
 [![test](https://github.com/seanyeh77/dotfiles/actions/workflows/test.yml/badge.svg)](https://github.com/seanyeh77/dotfiles/actions/workflows/test.yml)
 
-Neovim ([LazyVim](https://www.lazyvim.org)) and tmux ([Oh my tmux!](https://github.com/gpakosz/.tmux)) in Catppuccin, iTerm2 / Ghostty setup, and optional [Claude Code](https://code.claude.com/docs/en/overview), pi, Docker and Tailscale.
+Neovim ([LazyVim](https://www.lazyvim.org)) and tmux ([Oh my tmux!](https://github.com/gpakosz/.tmux)) in Catppuccin, iTerm2 / Ghostty setup, and optional [Claude Code](https://code.claude.com/docs/en/overview), pi, Docker, Tailscale and [Spicetify](https://spicetify.app).
 
 ## Install
 
@@ -28,6 +28,15 @@ Off by default. The first run asks for the control server: Enter for Tailscale, 
 
 **Without sudo** (Linux) it runs in userspace mode: `tailscaled` as you, from `~/.local/share/tailscale`, restarted by a new shell after a reboot. Others reach this machine; programs here reach the tailnet through `tsproxy CMD` (`tsproxy ssh HOST`, `scp`, `rsync`, `tsproxy curl http://HOST:8080`). `tailscale daemon start | stop | status | log` controls it. Check that the server allows a program that keeps running after you log out.
 
+## Spicetify
+
+Off by default, the last item of the checklist, offered only where Spotify's desktop app is installed (macOS, or a deb, AUR or flatpak Spotify on Linux; the snap cannot be changed). It themes Spotify with [Spicetify](https://spicetify.app): [Catppuccin](https://github.com/catppuccin/spicetify) Mocha like the terminal, [Marketplace](https://github.com/spicetify/marketplace), lyrics-plus, and the extensions keyboardShortcut (Vim keys), fullAppDisplay, shuffle+, popupLyrics and trashbin.
+
+- The CLI comes from its GitHub release into `~/.local/opt/spicetify` (`spicetify` in `~/.local/bin`), not from the official installer, and its own update check is off: both ask GitHub's API, which fails with `API rate limit exceeded` on a shared IP. A rerun updates the CLI, Marketplace and the theme (`~/.local/share/catppuccin-spicetify`, linked into `~/.config/spicetify/Themes`).
+- On Linux, Spotify's folder is made writable for your group (sudo), as Spicetify needs.
+- Open Spotify once and sign in before the first run. Afterwards restart Spotify and pick the accent in its Settings (Catppuccin > Accent; Blue matches tmux).
+- When Spotify updates itself it loses the theme: run the installer again (or `spicetify backup apply`). Turning the item off leaves Spotify as it is (`spicetify restore` undoes it).
+
 ## Terminal
 
 - **iTerm2**: a default profile with Catppuccin Mocha, JetBrainsMono Nerd Font, Option as Alt, and the Minimal theme; restart iTerm2.
@@ -52,7 +61,7 @@ Set them before `bash`, e.g. `curl -fsSL seanyeh77.github.io/dotfiles | DOTFILES
 | Variable | Effect |
 | --- | --- |
 | `DOTFILES_ASK=1` | Show the checklist again |
-| `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_PI`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `INSTALL_GH`, `INSTALL_TAILSCALE`, `TAILSCALE_SSH`, `INSTALL_MY_SKILLS` | Preset the choices (`1` or `0`) |
+| `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_PI`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `INSTALL_GH`, `INSTALL_TAILSCALE`, `TAILSCALE_SSH`, `INSTALL_MY_SKILLS`, `INSTALL_SPICETIFY` | Preset the choices (`1` or `0`) |
 | `MY_SKILLS_OFF="a b"` | Plugins of My Claude skills to leave off |
 | `TAILSCALE_LOGIN_SERVER=URL`, `TAILSCALE_AUTHKEY=KEY`, `TAILSCALE_HOSTNAME=NAME` | Headscale server; connect with a pre-auth key; the name on the tailnet (also renames a connected machine) |
 | `ASSUME_YES=1` | Do not ask before installing |
