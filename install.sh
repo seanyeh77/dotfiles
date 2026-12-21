@@ -1160,7 +1160,7 @@ elif [ "$INSTALL_TAILSCALE" = 1 ] && [ -z "$TSC_CLI" ]; then
 fi
 ARCH_UPG=0; [ "$PM" = pacman ] && { [ "$NEED_OS" = 1 ] || [ "$NEED_DOCKER" = 1 ] || [ "$NEED_TSC" = 1 ]; } && ARCH_UPG=1
 [ "$ARCH_UPG" = 1 ] && sys_plan "system upgrade" "pacman -Syu: Arch supports installing only on an up-to-date system"
-[ "$SPOT_FIX" = 1 ] && { NEED_SYS=1; sys_plan "Spotify's folder" "make $SPOT_DIR writable for group $(id -gn), so Spicetify can change it (again after each Spotify update)"; }
+[ "$SPOT_FIX" = 1 ] && { NEED_SYS=1; sys_plan "Spotify's folder" "give $SPOT_DIR to $(id -un) (owner), so Spicetify can change it (again after each Spotify update)"; }
 [ "$NEED_DOCKER_GROUP" = 1 ] && sys_plan "docker group" "add $(id -un), to run docker without sudo (takes effect at your next login)"
 NPM_FIX=0
 if [ "$(id -u)" -ne 0 ] && [ -d "$HOME/.npm" ] && [ -n "$(find "$HOME/.npm" ! -user "$(id -u)" -print 2>/dev/null | head -n 1 || true)" ]; then
@@ -1503,10 +1503,12 @@ if [ "$NPM_FIX" = 1 ]; then
 fi
 if [ "$SPOT_FIX" = 1 ]; then
   step "Letting Spicetify change Spotify"
-  g="$(id -gn)"
-  if [ "$SUDO_OK" = 1 ] && [ "$BREW_SUDO_OFF" = 0 ] && on_screen sudo chgrp "$g" "$SPOT_DIR" && sudo chgrp -R "$g" "$SPOT_DIR/Apps" \
-     && sudo chmod g+w "$SPOT_DIR" && sudo chmod -R g+w "$SPOT_DIR/Apps" && spot_writable; then
-    sys_did "Spotify's folder: writable for group $g ($SPOT_DIR)"
+  # owned by you, not writable for a group: a shared primary group (staff on macOS, users) would let other
+  # accounts change code that Spotify runs as you
+  u="$(id -un)"
+  if [ "$SUDO_OK" = 1 ] && [ "$BREW_SUDO_OFF" = 0 ] && on_screen sudo chown "$u" "$SPOT_DIR" && sudo chown -R "$u" "$SPOT_DIR/Apps" \
+     && sudo chmod u+w "$SPOT_DIR" && sudo chmod -R u+w "$SPOT_DIR/Apps" && spot_writable; then
+    sys_did "Spotify's folder: owned by $u ($SPOT_DIR)"
   else
     failed "Spicetify (Spotify's folder $SPOT_DIR is not writable for you; needs sudo)"; NEED_SPICE_APPLY=0
   fi

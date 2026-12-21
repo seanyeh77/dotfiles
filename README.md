@@ -33,7 +33,7 @@ Off by default. The first run asks for the control server: Enter for Tailscale, 
 Off by default, the last item of the checklist, offered only where Spotify's desktop app is installed (macOS, or a deb, AUR or flatpak Spotify on Linux; the snap cannot be changed). It themes Spotify with [Spicetify](https://spicetify.app): [Catppuccin](https://github.com/catppuccin/spicetify) Mocha like the terminal, [Marketplace](https://github.com/spicetify/marketplace), lyrics-plus, and the extensions keyboardShortcut (Vim keys), fullAppDisplay, shuffle+, popupLyrics and trashbin.
 
 - The CLI comes from its GitHub release into `~/.local/opt/spicetify` (`spicetify` in `~/.local/bin`), not from the official installer, and its own update check is off: both ask GitHub's API, which fails with `API rate limit exceeded` on a shared IP. A rerun updates the CLI, Marketplace and the theme (`~/.local/share/catppuccin-spicetify`, linked into `~/.config/spicetify/Themes`).
-- On Linux, Spotify's folder is made writable for your group (sudo), as Spicetify needs.
+- On Linux, Spotify's folder is given to you (sudo chown), as Spicetify needs; not made group-writable, so other accounts cannot change what Spotify runs.
 - Open Spotify once and sign in before the first run. Afterwards restart Spotify and pick the accent in its Settings (Catppuccin > Accent; Blue matches tmux).
 - When Spotify updates itself it loses the theme: run the installer again (or `spicetify backup apply`). Turning the item off leaves Spotify as it is (`spicetify restore` undoes it).
 
