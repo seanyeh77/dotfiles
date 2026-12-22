@@ -476,27 +476,28 @@ if [ -n "$SPOT_DIR" ] && ! spot_writable; then
   else SPOT_FIX=1; fi # given to you (sudo) when chosen
 elif [ -n "$SPOT_DIR" ] && spot_loose && ! sudo_none; then SPOT_FIX=1 # others could change what Spotify runs as you
 fi
-# Karabiner-Elements (macOS): Caps Lock switches between English and Chinese, right Option is Hyper: the rules of
+# Karabiner-Elements (macOS): Caps Lock switches between English and Chinese, held it is Hyper: the rule of
 # karabiner/input-source.json
 KARA_APP=/Applications/Karabiner-Elements.app; KARA_DIR="$HOME/.config/karabiner"; KARA_BLOCK=""
-KARA_RULES=("dotfiles: Caps Lock switches between English and Chinese" "dotfiles: right Option is Hyper") # how their descriptions start
+KARA_RULE="dotfiles: Caps Lock switches between English and Chinese, held it is Hyper" # the description there
+KARA_OLD=("dotfiles: Caps Lock switches between English and Chinese" # of earlier versions, taken out
+  "dotfiles: right Option is Hyper (Control + Option + Shift + Command)")
 if [ "$OS" != Darwin ]; then KARA_BLOCK="only for macOS"
 elif [ ! -d "$KARA_APP" ] && sudo_none; then KARA_BLOCK="installing it needs sudo (NO_SUDO=1 is set)"; fi
-kara_has() { # kara_has any|all: are the rules in karabiner.json
-  local r; for r in "${KARA_RULES[@]}"; do
-    if grep -qsF "$r" "$KARA_DIR/karabiner.json"; then [ "$1" = all ] || return 0; else [ "$1" = any ] || return 1; fi
-  done; [ "$1" = all ]
+kara_has() { # kara_has DESCRIPTION...: is one of these rules in karabiner.json
+  local r; for r in "$@"; do grep -qsF "\"$r\"" "$KARA_DIR/karabiner.json" && return 0; done; return 1
 }
 kara_rule() { # kara_rule add|remove RULES-FILE: changes karabiner.json, prints "changed" when it did
   # add: into the selected profile, before the other rules (the first match wins), or in place of the one with
   # the same description. remove: from every profile. Karabiner loads the file again by itself.
-  python3 - "$1" "$2" "$KARA_DIR/karabiner.json" <<'PY'
+  python3 - "$1" "$2" "$KARA_DIR/karabiner.json" "${KARA_OLD[@]}" <<'PY'
 import json, os, sys
-op, src, f = sys.argv[1:]
+op, src, f, *gone = sys.argv[1:]
 f = os.path.realpath(f)  # a link stays a link
 with open(src, encoding="utf-8") as h:
     ours = json.load(h)["rules"]
 names = [r["description"] for r in ours]
+gone = [n for n in gone if n not in names]  # rules of earlier versions
 text = ""
 if os.path.exists(f):
     with open(f, encoding="utf-8") as h:
@@ -507,6 +508,11 @@ except ValueError as e:  # not JSON, or with comments, which a rewrite would los
     sys.exit("%s: %s" % (f, e))
 old = json.dumps(conf)
 profiles = conf.get("profiles") or []
+for p in profiles:
+    cm = p.get("complex_modifications", {})
+    if "rules" in cm:
+        out = gone + (names if op == "remove" else [])
+        cm["rules"] = [r for r in cm["rules"] if r.get("description") not in out]
 if op == "add":
     if not profiles:
         profiles = conf["profiles"] = [{"name": "Default profile", "selected": True}]
@@ -517,11 +523,6 @@ if op == "add":
         for i in reversed(at):
             del rules[i]
         rules.insert(at[0] if at else 0, new)
-else:
-    for p in profiles:
-        cm = p.get("complex_modifications", {})
-        if "rules" in cm:
-            cm["rules"] = [r for r in cm["rules"] if r.get("description") not in names]
 if json.dumps(conf) == old:
     sys.exit(0)
 os.makedirs(os.path.dirname(f), exist_ok=True)
@@ -716,7 +717,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   m_add tailscale-ssh "Tailscale SSH (--ssh)" "others on the tailnet ssh in, access set by its ACLs" sub "${TAILSCALE_SSH:-0}"
   if [ "$OS" = Darwin ]; then
     if [ -n "$KARA_BLOCK" ]; then m_add karabiner "Karabiner-Elements" "$KARA_BLOCK" off 0
-    else m_add karabiner "Karabiner-Elements" "Caps Lock switches English / Chinese, right Option is Hyper (asks for your password)" main "${INSTALL_KARABINER:-0}"; fi
+    else m_add karabiner "Karabiner-Elements" "Caps Lock switches English / Chinese, held it is Hyper (asks for your password)" main "${INSTALL_KARABINER:-0}"; fi
   fi
   if [ -n "$SPOT_BLOCK" ]; then m_add spicetify "Spicetify" "$SPOT_BLOCK" off 0
   elif [ -n "$SPOT_DIR" ]; then
@@ -1372,9 +1373,9 @@ ARCH_UPG=0; [ "$PM" = pacman ] && { [ "$NEED_OS" = 1 ] || [ "$NEED_DOCKER" = 1 ]
 NEED_KARA=0; RM_KARA=0
 if [ "$INSTALL_KARABINER" = 1 ]; then
   [ -d "$KARA_APP" ] || { NEED_KARA=1; NEED_SYS=1; sys_plan "Karabiner-Elements" "new, brew install --cask, asks for your password (sudo)"; }
-  kara_has all || user_plan "Karabiner rules" "new, Caps Lock switches English / Chinese, right Option is Hyper (~/.config/karabiner/karabiner.json)"
-elif [ "$OS" = Darwin ] && [ "$KARA_OFF" = 1 ] && kara_has any; then
-  RM_KARA=1; user_plan "Karabiner rules" "removed from ~/.config/karabiner/karabiner.json; the app stays"
+  kara_has "$KARA_RULE" || user_plan "Karabiner rule" "new, Caps Lock switches English / Chinese, held it is Hyper (~/.config/karabiner/karabiner.json)"
+elif [ "$OS" = Darwin ] && [ "$KARA_OFF" = 1 ] && kara_has "$KARA_RULE" "${KARA_OLD[@]}"; then
+  RM_KARA=1; user_plan "Karabiner rule" "removed from ~/.config/karabiner/karabiner.json; the app stays"
 fi
 [ "$NEED_DOCKER_GROUP" = 1 ] && sys_plan "docker group" "add $(id -un), to run docker without sudo (takes effect at your next login)"
 NPM_FIX=0
@@ -2450,14 +2451,14 @@ fi
 jobs_wait
 hash -r
 if [ "$INSTALL_KARABINER" = 1 ]; then # after uv and Python: it needs python3
-  step "Adding the Caps Lock and Hyper rules to Karabiner-Elements"
+  step "Adding the Caps Lock rule to Karabiner-Elements"
   if ! v="$(kara_rule add "$SRC/karabiner/input-source.json")"; then
-    failed "Karabiner rules (could not change ~/.config/karabiner/karabiner.json, see the log; or add them in Karabiner's Settings > Complex Modifications)"
-  elif [ -n "$v" ]; then did "Karabiner: Caps Lock switches between English and Chinese, right Option is Hyper"; KARA_NEW=1; fi
+    failed "Karabiner rule (could not change ~/.config/karabiner/karabiner.json, see the log; or add it in Karabiner's Settings > Complex Modifications)"
+  elif [ -n "$v" ]; then did "Karabiner: Caps Lock switches between English and Chinese, held it is Hyper"; KARA_NEW=1; fi
 elif [ "$RM_KARA" = 1 ]; then
-  step "Removing the Caps Lock and Hyper rules from Karabiner-Elements"
-  if kara_rule remove "$SRC/karabiner/input-source.json" >/dev/null; then did "Karabiner: Caps Lock and Hyper rules removed (the app stays)"
-  else failed "Karabiner rules removal (could not change ~/.config/karabiner/karabiner.json, see the log; or remove them in Karabiner's Settings > Complex Modifications)"; fi
+  step "Removing the Caps Lock rule from Karabiner-Elements"
+  if kara_rule remove "$SRC/karabiner/input-source.json" >/dev/null; then did "Karabiner: Caps Lock rule removed (the app stays)"
+  else failed "Karabiner rule removal (could not change ~/.config/karabiner/karabiner.json, see the log; or remove it in Karabiner's Settings > Complex Modifications)"; fi
 fi
 if [ "$INSTALL_NVIM" = 1 ]; then
   has nvim || die "Neovim is not installed"
