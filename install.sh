@@ -435,6 +435,59 @@ if [ -n "$SPOT_DIR" ] && ! spot_writable; then
   else SPOT_FIX=1; fi # given to you (sudo) when chosen
 elif [ -n "$SPOT_DIR" ] && spot_loose && ! sudo_none; then SPOT_FIX=1 # others could change what Spotify runs as you
 fi
+# Karabiner-Elements (macOS): Caps Lock switches between English and Chinese, with the rule of karabiner/input-source.json
+KARA_APP=/Applications/Karabiner-Elements.app; KARA_DIR="$HOME/.config/karabiner"; KARA_BLOCK=""
+KARA_RULE="dotfiles: Caps Lock switches between English and Chinese" # the description in input-source.json
+if [ "$OS" != Darwin ]; then KARA_BLOCK="only for macOS"
+elif [ ! -d "$KARA_APP" ] && sudo_none; then KARA_BLOCK="installing it needs sudo (NO_SUDO=1 is set)"; fi
+kara_has_rule() { grep -qsF "$KARA_RULE" "$KARA_DIR/karabiner.json"; }
+kara_rule() { # kara_rule add|remove RULES-FILE: changes karabiner.json, prints "changed" when it did
+  # add: into the selected profile, before the other rules (the first match wins), or in place of the one with
+  # the same description. remove: from every profile. Karabiner loads the file again by itself.
+  python3 - "$1" "$2" "$KARA_DIR/karabiner.json" <<'PY'
+import json, os, sys
+op, src, f = sys.argv[1:]
+f = os.path.realpath(f)  # a link stays a link
+with open(src, encoding="utf-8") as h:
+    ours = json.load(h)["rules"]
+names = [r["description"] for r in ours]
+text = ""
+if os.path.exists(f):
+    with open(f, encoding="utf-8") as h:
+        text = h.read()
+try:
+    conf = json.loads(text) if text.strip() else {}
+except ValueError as e:  # not JSON, or with comments, which a rewrite would lose
+    sys.exit("%s: %s" % (f, e))
+old = json.dumps(conf)
+profiles = conf.get("profiles") or []
+if op == "add":
+    if not profiles:
+        profiles = conf["profiles"] = [{"name": "Default profile", "selected": True}]
+    profile = next((p for p in profiles if p.get("selected")), profiles[0])
+    rules = profile.setdefault("complex_modifications", {}).setdefault("rules", [])
+    for new in reversed(ours):
+        at = [i for i, r in enumerate(rules) if r.get("description") == new["description"]]
+        for i in reversed(at):
+            del rules[i]
+        rules.insert(at[0] if at else 0, new)
+else:
+    for p in profiles:
+        cm = p.get("complex_modifications", {})
+        if "rules" in cm:
+            cm["rules"] = [r for r in cm["rules"] if r.get("description") not in names]
+if json.dumps(conf) == old:
+    sys.exit(0)
+os.makedirs(os.path.dirname(f), exist_ok=True)
+mode = os.stat(f).st_mode & 0o777 if os.path.exists(f) else 0o600
+tmp = f + ".dotfiles-tmp"
+with open(tmp, "w", encoding="utf-8") as h:
+    h.write(json.dumps(conf, indent=4, ensure_ascii=False) + "\n")
+os.chmod(tmp, mode)
+os.replace(tmp, f)
+print("changed")
+PY
+}
 USE_ITERM=0; USE_GHOSTTY=0
 if [ "$OS" = Darwin ]; then
   case "${DOTFILES_TERMINAL:-}" in
@@ -462,7 +515,7 @@ ANSWERS="$STATE_DIR/answers"
 SAVED_ANSWERS=0
 if [ "${DOTFILES_ASK:-0}" != 1 ] && [ -f "$ANSWERS" ]; then
   [ -z "${CLAUDE_PLUGINS+set}" ] && grep -q '^CLAUDE_PLUGINS=' "$ANSWERS" && PLUGINS_SAVED=1
-  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY INSTALL_NVIM INSTALL_TMUX CLAUDE_GIT_HOOK SPICETIFY_OFF; do
+  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY INSTALL_NVIM INSTALL_TMUX CLAUDE_GIT_HOOK SPICETIFY_OFF INSTALL_KARABINER; do
     v="$(sed -n "s/^$k=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$ANSWERS" | tail -1)"
     if [ -z "$(eval "echo \${$k+set}")" ] && grep -q "^$k=" "$ANSWERS"; then eval "$k=\"\$v\""; SAVED_ANSWERS=1; fi
   done
@@ -488,6 +541,7 @@ for k in SETUP_SSH INSTALL_GH INSTALL_PI; do [ -n "${!k:-}" ] || OPEN=1; done
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${INSTALL_MY_SKILLS:-}" ] && OPEN=1
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${CLAUDE_GIT_HOOK:-}" ] && OPEN=1
 [ -n "$SPOT_DIR" ] && [ -z "$SPOT_BLOCK" ] && [ -z "${INSTALL_SPICETIFY:-}" ] && OPEN=1
+[ -z "$KARA_BLOCK" ] && [ -z "${INSTALL_KARABINER:-}" ] && OPEN=1
 for k in INSTALL_NVIM INSTALL_TMUX; do [ -n "${!k:-}" ] || OPEN=1; done
 M_ID=(); M_LABEL=(); M_DESC=(); M_KIND=(); M_ON=()
 m_add() { M_ID+=("$1"); M_LABEL+=("$2"); M_DESC+=("$3"); M_KIND+=("$4"); M_ON+=("$5"); }
@@ -587,6 +641,10 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   [ "$TSC_MODE" = user ] && d="no sudo: runs as you, in ~; reach the tailnet with tsproxy"
   m_add tailscale "Tailscale" "$d" main "${INSTALL_TAILSCALE:-0}"
   m_add tailscale-ssh "Tailscale SSH (--ssh)" "others on the tailnet ssh in, access set by its ACLs" sub "${TAILSCALE_SSH:-0}"
+  if [ "$OS" = Darwin ]; then
+    if [ -n "$KARA_BLOCK" ]; then m_add karabiner "Karabiner-Elements" "$KARA_BLOCK" off 0
+    else m_add karabiner "Karabiner-Elements" "Caps Lock switches English / Chinese (asks for your password)" main "${INSTALL_KARABINER:-0}"; fi
+  fi
   if [ -n "$SPOT_BLOCK" ]; then m_add spicetify "Spicetify" "$SPOT_BLOCK" off 0
   elif [ -n "$SPOT_DIR" ]; then
     m_add spicetify "Spicetify" "Spotify in Catppuccin Mocha, with the add-ons below" main "${INSTALL_SPICETIFY:-0}"
@@ -616,18 +674,20 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
     INSTALL_SPICETIFY="$(m_value spicetify)"; sv_s="$INSTALL_SPICETIFY"; SPICETIFY_OFF=""
     for e in "${SPICE_ITEMS[@]}"; do nm="${e%%|*}"; [ "$(m_value "spice:$nm")" = 1 ] || SPICETIFY_OFF="${SPICETIFY_OFF:+$SPICETIFY_OFF }$nm"; done
   fi
+  sv_k=""; [ -z "$KARA_BLOCK" ] && { INSTALL_KARABINER="$(m_value karabiner)"; sv_k="$INSTALL_KARABINER"; }
   SAVED_ANSWERS=0; ASKED=1
   sv_d=""; [ -n "$DOCKER_TODO" ] && [ "$DOCKER_BLOCKED" = 0 ] && sv_d="${INSTALL_DOCKER:-0}"
   sv_t=""; [ -n "$TERM_OFFER" ] && sv_t="${SETUP_TERMINAL:-1}"
   sv_f=""; [ "$FONT_OFFER" = 1 ] && sv_f="${INSTALL_FONT:-1}"
   mkdir -p "$STATE_DIR"
-  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\nINSTALL_NVIM=%s\nINSTALL_TMUX=%s\nCLAUDE_GIT_HOOK=%s\nSPICETIFY_OFF="%s"\n' \
+  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\nINSTALL_NVIM=%s\nINSTALL_TMUX=%s\nCLAUDE_GIT_HOOK=%s\nSPICETIFY_OFF="%s"\nINSTALL_KARABINER=%s\n' \
     "$INSTALL_CLAUDE" "$CLAUDE_PLUGINS" "$ALL_PLUGINS" "$sv_d" "$sv_t" "$sv_f" \
-    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" "$sv_s" "$INSTALL_NVIM" "$INSTALL_TMUX" "$CLAUDE_GIT_HOOK" "${SPICETIFY_OFF:-}" > "$ANSWERS"
+    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" "$sv_s" "$INSTALL_NVIM" "$INSTALL_TMUX" "$CLAUDE_GIT_HOOK" "${SPICETIFY_OFF:-}" "$sv_k" > "$ANSWERS"
 fi
+KARA_OFF=0; [ "${INSTALL_KARABINER:-}" = 0 ] && KARA_OFF=1 # turned off by choice (not just never asked): the rule goes
 : "${INSTALL_CLAUDE:=0}" "${INSTALL_DOCKER:=0}" "${SETUP_TERMINAL:=1}" "${INSTALL_FONT:=1}" "${SETUP_SSH:=1}" \
   "${INSTALL_GH:=1}" "${INSTALL_PI:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}" "${INSTALL_SPICETIFY:=0}" \
-  "${INSTALL_NVIM:=1}" "${INSTALL_TMUX:=1}" "${CLAUDE_GIT_HOOK:=1}"
+  "${INSTALL_NVIM:=1}" "${INSTALL_TMUX:=1}" "${CLAUDE_GIT_HOOK:=1}" "${INSTALL_KARABINER:=0}"
 WANT_NODE=0 # for the LSP servers, pi, and the edits of Claude's settings (node -e)
 { [ "$INSTALL_NVIM" = 1 ] || [ "$INSTALL_PI" = 1 ] || [ "$INSTALL_CLAUDE" = 1 ]; } && WANT_NODE=1
 DF_WHERE="~/.config/dotfiles" # where the config files go, for the plan and the summary
@@ -637,6 +697,9 @@ if [ "$INSTALL_SPICETIFY" = 1 ] && { [ -z "$SPOT_DIR" ] || [ -n "$SPOT_BLOCK" ];
   warn "Spicetify skipped: ${SPOT_BLOCK:-the Spotify desktop app is not installed here}"; INSTALL_SPICETIFY=0
 fi
 [ "$INSTALL_SPICETIFY" = 1 ] || SPOT_FIX=0
+if [ "$INSTALL_KARABINER" = 1 ] && [ -n "$KARA_BLOCK" ]; then
+  warn "Karabiner-Elements skipped: $KARA_BLOCK"; INSTALL_KARABINER=0
+fi
 if [ "$INSTALL_CLAUDE" = 1 ]; then CLAUDE_PLUGINS="${CLAUDE_PLUGINS-$ALL_PLUGINS}"; else CLAUDE_PLUGINS=""; fi
 MY_SKILLS_CHOSEN="$INSTALL_MY_SKILLS" # turned off here (not by Claude Code being off): cck is removed
 [ "$INSTALL_CLAUDE" = 1 ] || INSTALL_MY_SKILLS=0
@@ -712,6 +775,7 @@ if [ "$USE_ITERM" = 1 ] || [ "$USE_GHOSTTY" = 1 ]; then CH="$CH $S_DOT terminal 
 [ "$INSTALL_GH" = 1 ] && CH="$CH $S_DOT gh"
 [ "$INSTALL_PI" = 1 ] && CH="$CH $S_DOT pi"
 [ "$INSTALL_SPICETIFY" = 1 ] && CH="$CH $S_DOT Spicetify"
+[ "$INSTALL_KARABINER" = 1 ] && CH="$CH $S_DOT Karabiner"
 if [ "$INSTALL_TAILSCALE" = 1 ]; then
   tsc_where="${TSC_SERVER#*://}"
   [ "$TSC_MODE" = user ] && tsc_where="userspace${tsc_where:+, $tsc_where}"
@@ -1230,6 +1294,13 @@ fi
 ARCH_UPG=0; [ "$PM" = pacman ] && { [ "$NEED_OS" = 1 ] || [ "$NEED_DOCKER" = 1 ] || [ "$NEED_TSC" = 1 ]; } && ARCH_UPG=1
 [ "$ARCH_UPG" = 1 ] && sys_plan "system upgrade" "pacman -Syu: Arch supports installing only on an up-to-date system"
 [ "$SPOT_FIX" = 1 ] && { NEED_SYS=1; sys_plan "Spotify's folder" "give $SPOT_DIR to $(id -un) (owner, not writable for others), so Spicetify can change it (again after each Spotify update)"; }
+NEED_KARA=0; RM_KARA=0
+if [ "$INSTALL_KARABINER" = 1 ]; then
+  [ -d "$KARA_APP" ] || { NEED_KARA=1; NEED_SYS=1; sys_plan "Karabiner-Elements" "new, brew install --cask, asks for your password (sudo)"; }
+  kara_has_rule || user_plan "Karabiner rule" "new, Caps Lock switches between English and Chinese (~/.config/karabiner/karabiner.json)"
+elif [ "$OS" = Darwin ] && [ "$KARA_OFF" = 1 ] && kara_has_rule; then
+  RM_KARA=1; user_plan "Karabiner rule" "removed from ~/.config/karabiner/karabiner.json; the app stays"
+fi
 [ "$NEED_DOCKER_GROUP" = 1 ] && sys_plan "docker group" "add $(id -un), to run docker without sudo (takes effect at your next login)"
 NPM_FIX=0
 if [ "$(id -u)" -ne 0 ] && [ -d "$HOME/.npm" ] && [ -n "$(find "$HOME/.npm" ! -user "$(id -u)" -print 2>/dev/null | head -n 1 || true)" ]; then
@@ -1587,6 +1658,15 @@ if [ "$SPOT_FIX" = 1 ]; then
     failed "Spicetify (Spotify's folder $SPOT_DIR is not writable for you; needs sudo)"; NEED_SPICE_APPLY=0
   fi
 fi
+KARA_NEW=0 # installed, or the rule added, in this run: what is left to do by hand is listed under Next
+if [ "$NEED_KARA" = 1 ]; then
+  step "Installing Karabiner-Elements"
+  # brew asks for the password itself: it drops a sudo that is already open when it starts
+  if on_screen env HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1 brew install --cask karabiner-elements && [ -d "$KARA_APP" ]; then
+    v="$(defaults read "$KARA_APP/Contents/Info" CFBundleShortVersionString 2>/dev/null || true)"
+    sys_did "Karabiner-Elements${v:+ $v}"; KARA_NEW=1
+  else failed "Karabiner-Elements (brew install --cask karabiner-elements)"; INSTALL_KARABINER=0; fi # no rule without the app
+fi
 if ! has fd && has fdfind; then ln -sf "$(command -v fdfind)" "$LOCAL_BIN/fd"; fi
 LAZY_LOCK="$DATA_HOME/nvim/lazy-lock.json"
 lock_commits() { [ -f "$1" ] && sed -n 's/^ *"\([^"]*\)": *{.*"commit": *"\([0-9a-f]\{7\}\).*/\1 \2/p' "$1" | LC_ALL=C sort; }
@@ -1644,6 +1724,8 @@ if [ "$INSTALL_NVIM" = 1 ]; then
 fi
 [ "$INSTALL_TMUX" = 1 ] && install_file "$SRC/tmux/tmux.conf.local" "$HOME/.tmux.conf.local" tmux.conf.local
 install_file "$SRC/shell/env.sh" "$STATE_DIR/env.sh" env.sh
+[ "$INSTALL_KARABINER" = 1 ] \
+  && install_file "$SRC/karabiner/input-source.json" "$KARA_DIR/assets/complex_modifications/input-source.json" karabiner/input-source.json
 if [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TSC_MODE" = user ]; then
   install_file "$SRC/tailscale/tailscale-user" "$LOCAL_BIN/tailscale" tailscale-user
   ln -sf tailscale "$LOCAL_BIN/tsproxy"
@@ -2289,6 +2371,16 @@ fi
 [ "$INSTALL_CLAUDE" = 1 ] && [ "$NEED_CLAUDE" = 1 ] && job claude "Claude Code" job_claude
 jobs_wait
 hash -r
+if [ "$INSTALL_KARABINER" = 1 ]; then # after uv and Python: it needs python3
+  step "Adding the Caps Lock rule to Karabiner-Elements"
+  if ! v="$(kara_rule add "$SRC/karabiner/input-source.json")"; then
+    failed "Karabiner rule (could not change ~/.config/karabiner/karabiner.json, see the log; or add it in Karabiner's Settings > Complex Modifications)"
+  elif [ -n "$v" ]; then did "Karabiner: Caps Lock switches between English and Chinese"; KARA_NEW=1; fi
+elif [ "$RM_KARA" = 1 ]; then
+  step "Removing the Caps Lock rule from Karabiner-Elements"
+  if kara_rule remove "$SRC/karabiner/input-source.json" >/dev/null; then did "Karabiner: Caps Lock rule removed (the app stays)"
+  else failed "Karabiner rule removal (could not change ~/.config/karabiner/karabiner.json, see the log; or remove it in Karabiner's Settings > Complex Modifications)"; fi
+fi
 if [ "$INSTALL_NVIM" = 1 ]; then
   has nvim || die "Neovim is not installed"
   v="$(nvim --version 2>/dev/null | sed -n 1p)"
@@ -2439,6 +2531,10 @@ if [ "$INSTALL_SPICETIFY" = 1 ] && [ "$NEED_SPICE_APPLY" = 1 ] && spot_themed; t
   v=""; spice_off marketplace || v="; Marketplace is in its sidebar"
   NEXT+=("Spotify: restart it, then Settings > Catppuccin > Accent: Blue (as in tmux)$v")
   NEXT+=("  When Spotify updates itself and loses the theme, run this installer again (or: spicetify backup apply)")
+fi
+if [ "$KARA_NEW" = 1 ]; then
+  NEXT+=("Karabiner-Elements: open it once and allow its driver extension, Input Monitoring and Accessibility in System Settings")
+  NEXT+=("Turn off the shortcut \"Select the previous input source\" (F18): System Settings > Keyboard > Keyboard Shortcuts > Input Sources")
 fi
 [ "${DOCKER_RELOGIN:-0}" = 1 ] && NEXT+=("Docker: log out and back in (or run: newgrp docker), then docker runs without sudo")
 [ "${DOCKER_NO_SERVICE:-0}" = 1 ] && NEXT+=("Docker: no systemd here, so the daemon was not started (run: sudo dockerd &)")

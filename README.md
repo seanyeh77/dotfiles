@@ -2,7 +2,7 @@
 
 [![test](https://github.com/seanyeh77/dotfiles/actions/workflows/test.yml/badge.svg)](https://github.com/seanyeh77/dotfiles/actions/workflows/test.yml)
 
-Neovim ([LazyVim](https://www.lazyvim.org)) and tmux ([Oh my tmux!](https://github.com/gpakosz/.tmux)) in Catppuccin, iTerm2 / Ghostty setup, and optional [Claude Code](https://code.claude.com/docs/en/overview), pi, Docker, Tailscale and [Spicetify](https://spicetify.app).
+Neovim ([LazyVim](https://www.lazyvim.org)) and tmux ([Oh my tmux!](https://github.com/gpakosz/.tmux)) in Catppuccin, iTerm2 / Ghostty setup, and optional [Claude Code](https://code.claude.com/docs/en/overview), pi, Docker, Tailscale, [Spicetify](https://spicetify.app) and, on macOS, [Karabiner-Elements](https://karabiner-elements.pqrs.org).
 
 ## Install
 
@@ -38,6 +38,15 @@ Off by default, the last item of the checklist, offered only where Spotify's des
 - Open Spotify once and sign in before the first run. Afterwards restart Spotify and pick the accent in its Settings (Catppuccin > Accent; Blue matches tmux).
 - When Spotify updates itself it loses the theme: run the installer again (or `spicetify backup apply`). Turning the item off leaves Spotify as it is (`spicetify restore` undoes it).
 
+## Karabiner-Elements
+
+macOS only, off by default. Installs [Karabiner-Elements](https://karabiner-elements.pqrs.org) (`brew install --cask`, which asks for your password during the install) with one rule, `karabiner/input-source.json`: Caps Lock switches between English and Chinese the moment it is pressed. From English it selects the Chinese input method you have, whichever it is; from anything else it goes back to ABC. Caps Lock no longer locks capitals.
+
+- After the install, open Karabiner-Elements once and allow its driver extension, Input Monitoring (recent versions may not ask for it) and Accessibility. Turn off the shortcut "Select the previous input source" (F18) in System Settings > Keyboard > Keyboard Shortcuts > Input Sources.
+- The rule is copied to `~/.config/karabiner/assets/complex_modifications/` and merged into the selected profile of `~/.config/karabiner/karabiner.json`, where a rule with the same description is replaced; your other rules and settings stay. It goes before a simple modification of Caps Lock, such as Caps Lock to F18. A `karabiner.json` with comments is left alone: add the rule in Karabiner's Settings > Complex Modifications.
+- Turning the item off removes the rule from `karabiner.json`; the app stays (`brew uninstall --cask karabiner-elements`).
+- Karabiner's documentation warns that selecting a Chinese, Japanese or Korean input method this way can fail because of a macOS problem.
+
 ## Terminal
 
 - **iTerm2**: a default profile with Catppuccin Mocha, JetBrainsMono Nerd Font, Option as Alt, and the Minimal theme; restart iTerm2.
@@ -62,7 +71,7 @@ Set them before `bash`, e.g. `curl -fsSL seanyeh77.github.io/dotfiles | DOTFILES
 | Variable | Effect |
 | --- | --- |
 | `DOTFILES_ASK=1` | Show the checklist again |
-| `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_PI`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `INSTALL_GH`, `INSTALL_TAILSCALE`, `TAILSCALE_SSH`, `INSTALL_MY_SKILLS`, `INSTALL_SPICETIFY`, `INSTALL_NVIM`, `INSTALL_TMUX`, `CLAUDE_GIT_HOOK` | Preset the choices (`1` or `0`) |
+| `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_PI`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `INSTALL_GH`, `INSTALL_TAILSCALE`, `TAILSCALE_SSH`, `INSTALL_MY_SKILLS`, `INSTALL_SPICETIFY`, `INSTALL_KARABINER` (macOS), `INSTALL_NVIM`, `INSTALL_TMUX`, `CLAUDE_GIT_HOOK` | Preset the choices (`1` or `0`) |
 | `MY_SKILLS_OFF="a b"` | Plugins of My Claude skills to leave off |
 | `SPICETIFY_OFF="a b"` | Spicetify add-ons to leave off: `marketplace`, `lyrics-plus`, `spicy-lyrics.mjs`, `keyboardShortcut.js`, `fullAppDisplay.js`, `shuffle+.js`, `trashbin.js` |
 | `TAILSCALE_LOGIN_SERVER=URL`, `TAILSCALE_AUTHKEY=KEY`, `TAILSCALE_HOSTNAME=NAME` | Headscale server; connect with a pre-auth key; the name on the tailnet (also renames a connected machine) |

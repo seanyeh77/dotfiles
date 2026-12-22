@@ -19,7 +19,7 @@ jobs:
         include:
           - { name: ubuntu-24.04 amd64 + claude, os: ubuntu-24.04, claude: true }
           - { name: ubuntu-24.04 arm64, os: ubuntu-24.04-arm }
-          - { name: macos arm64,        os: macos-latest, bash: /bin/bash } # macOS's own bash 3.2
+          - { name: macos arm64,        os: macos-latest, bash: /bin/bash, karabiner: true } # macOS's own bash 3.2
     steps:
       - uses: actions/checkout@v5
       - name: a systemd user manager, as after a login (for cck)
@@ -43,10 +43,26 @@ jobs:
         env:
           DOTFILES_DIR: ${{ github.workspace }}
           INSTALL_CLAUDE: ${{ matrix.claude && '1' || '0' }}
+          INSTALL_KARABINER: ${{ matrix.karabiner && '1' || '0' }}
       - name: verify
         run: |
           nvim --headless -c "luafile ci/verify.lua" 2>&1 | tee "$RUNNER_TEMP/verify.log"
           bash ci/verify-tmux.sh 2>&1 | tee "$RUNNER_TEMP/verify-tmux.log"
+      - name: Karabiner-Elements and its rule, then turned off (the rule goes, the app stays)
+        if: matrix.karabiner
+        shell: bash -o pipefail {0}
+        env:
+          DOTFILES_DIR: ${{ github.workspace }}
+        run: |
+          K="$HOME/.config/karabiner"; R="dotfiles: Caps Lock switches between English and Chinese"
+          [ -d /Applications/Karabiner-Elements.app ]
+          cmp karabiner/input-source.json "$K/assets/complex_modifications/input-source.json"
+          grep -F "$R" "$K/karabiner.json"
+          grep -q "Select the previous input source" "$RUNNER_TEMP/install.log"
+          INSTALL_KARABINER=0 INSTALL_NVIM=0 INSTALL_TMUX=0 INSTALL_CLAUDE=0 INSTALL_PI=0 /bin/bash install.sh 2>&1 | tee "$RUNNER_TEMP/install-off.log"
+          grep -q "Caps Lock rule removed" "$RUNNER_TEMP/install-off.log"
+          if grep -F "$R" "$K/karabiner.json"; then exit 1; fi
+          [ -d /Applications/Karabiner-Elements.app ]
       - name: started from zsh or sh, the installer hands over to bash
         if: runner.os == 'macOS'
         run: |

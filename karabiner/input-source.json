@@ -1,0 +1,21 @@
+{
+  "title": "dotfiles: input source",
+  "rules": [
+    {
+      "description": "dotfiles: Caps Lock switches between English and Chinese",
+      "manipulators": [
+        {
+          "type": "basic",
+          "from": { "key_code": "caps_lock", "modifiers": { "optional": ["any"] } },
+          "to": [{ "select_input_source": { "language": "^zh" } }],
+          "conditions": [{ "type": "input_source_if", "input_sources": [{ "language": "^en$" }] }]
+        },
+        {
+          "type": "basic",
+          "from": { "key_code": "caps_lock", "modifiers": { "optional": ["any"] } },
+          "to": [{ "select_input_source": { "input_source_id": "^com\\.apple\\.keylayout\\.ABC$" } }]
+        }
+      ]
+    }
+  ]
+}
