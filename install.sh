@@ -31,14 +31,14 @@ if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ "${DOTFILES_PLAIN:-0}" != 1 ]; t
 HAS_TTY=0; ( exec </dev/tty ) 2>/dev/null && HAS_TTY=1
 case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) UTF=1 ;; *) UTF=0 ;; esac
 ESC=$'\033'
-TB="${ESC}[1m"; TD="${ESC}[2m"; TG="${ESC}[32m"; TY="${ESC}[33m"; TR="${ESC}[31m"; TC="${ESC}[36m"; TN="${ESC}[0m"
+TB="${ESC}[1m"; TD="${ESC}[2m"; TV="${ESC}[7m"; TG="${ESC}[32m"; TY="${ESC}[33m"; TR="${ESC}[31m"; TC="${ESC}[36m"; TN="${ESC}[0m"
 if [ "$UI" = 1 ]; then B="$TB"; D="$TD"; G="$TG"; Y="$TY"; R="$TR"; C="$TC"; N="$TN"
 else B=""; D=""; G=""; Y=""; R=""; C=""; N=""; fi
 if [ "$UTF" = 1 ]; then
-  S_OK="✓"; S_BAD="✗"; S_WARN="!"; S_NEW="+"; S_UP="↑"; S_TO="→"; S_PTR="›"; S_DOT="·"; S_ON="◉"; S_OFF="○"; S_ELL="…"
+  S_OK="✓"; S_BAD="✗"; S_WARN="!"; S_NEW="+"; S_UP="↑"; S_TO="→"; S_DOT="·"; S_ON="◉"; S_OFF="○"; S_ELL="…"; S_FOLD="▸"; S_OPEN="▾"
   SPIN_FRAMES=("⠋" "⠙" "⠹" "⠸" "⠼" "⠴" "⠦" "⠧" "⠇" "⠏")
 else
-  S_OK="ok"; S_BAD="xx"; S_WARN="!"; S_NEW="+"; S_UP="^"; S_TO="->"; S_PTR=">"; S_DOT="-"; S_ON="[x]"; S_OFF="[ ]"; S_ELL="..."
+  S_OK="ok"; S_BAD="xx"; S_WARN="!"; S_NEW="+"; S_UP="^"; S_TO="->"; S_DOT="-"; S_ON="[x]"; S_OFF="[ ]"; S_ELL="..."; S_FOLD="+"; S_OPEN="-"
   SPIN_FRAMES=("|" "/" "-" "\\")
 fi
 COLS=80
@@ -544,43 +544,74 @@ for k in SETUP_SSH INSTALL_GH INSTALL_PI; do [ -n "${!k:-}" ] || OPEN=1; done
 [ -z "$KARA_BLOCK" ] && [ -z "${INSTALL_KARABINER:-}" ] && OPEN=1
 for k in INSTALL_NVIM INSTALL_TMUX; do [ -n "${!k:-}" ] || OPEN=1; done
 M_ID=(); M_LABEL=(); M_DESC=(); M_KIND=(); M_ON=()
-m_add() { M_ID+=("$1"); M_LABEL+=("$2"); M_DESC+=("$3"); M_KIND+=("$4"); M_ON+=("$5"); }
-m_draw() { # m_draw CURSOR
-  local i on mark lab desc w lw pre parent_on=1 h f
-  h="(git, fzf, ripgrep, uv and the shell setup always)"; h="${h:0:$((COLS > 27 ? COLS - 27 : 0))}"
-  printf '  %sChoose what to install%s  %s%s%s%s[K\n%s[K\n' "$TB" "$TN" "$TD" "$h" "$TN" "$ESC" "$ESC" >/dev/tty
-  for i in "${!M_ID[@]}"; do
-    on="${M_ON[$i]}"; lab="${M_LABEL[$i]}"; desc="${M_DESC[$i]}"
-    [ "${M_KIND[$i]}" = main ] && parent_on="$on"
-    if [ "$i" = "$1" ]; then pre="$TC$S_PTR$TN"; else pre=" "; fi
-    st=""
-    if [ "${M_KIND[$i]}" = off ]; then mark="$TD$S_DOT$TN"; st="$TD"
-    elif [ "$on" = 1 ]; then mark="$TG$S_ON$TN"; else mark="$TD$S_OFF$TN"; fi
-    if [ "${M_KIND[$i]}" = sub ]; then
-      [ "$parent_on" = 1 ] || { mark="$TD$S_OFF$TN"; st="$TD"; }
-      lab="    $lab"
-    fi
-    [ "$i" = "$1" ] && st="$st$TB"
-    lw=$((COLS - 5 - ${#S_ON})); [ "$lw" -lt 35 ] || lw=35; [ "$lw" -gt 0 ] || lw=1
-    lab="$(printf "%-${lw}s" "${lab:0:$lw}")"
-    w=$((COLS - lw - 5 - ${#S_ON})); [ "$w" -gt 0 ] || w=0
-    printf ' %s %s %s%s%s %s%s%s%s[K\n' "$pre" "$mark" "$st" "$lab" "$TN" "$TD" "${desc:0:$w}" "$TN" "$ESC" >/dev/tty
-  done
-  if [ "$UTF" = 1 ]; then f="↑↓ move"; else f="Up/Down move"; fi
-  f="$f  Space toggle  a all  n none  Enter continue  q quit"
-  printf '%s[K\n  %s%s%s%s[K\n' "$ESC" "$TD" "${f:0:$((COLS > 3 ? COLS - 3 : 0))}" "$TN" "$ESC" >/dev/tty
+M_PAR=(); M_SUBS=(); M_OPEN=() # the main item of a sub-item, how many sub-items a main item has, are they shown
+M_TOP=0; M_DRAWN=0 # the first visible row (it scrolls in a small window), and the lines of the last draw
+m_add() {
+  local i=${#M_ID[@]}
+  M_ID+=("$1"); M_LABEL+=("$2"); M_DESC+=("$3"); M_KIND+=("$4"); M_ON+=("$5"); M_SUBS+=(0); M_OPEN+=(0)
+  if [ "$4" = sub ]; then M_PAR+=("${M_PAR[$((i - 1))]}"); M_SUBS[${M_PAR[$i]}]=$((M_SUBS[${M_PAR[$i]}] + 1)); else M_PAR+=("$i"); fi
 }
-m_lines() { echo $(( ${#M_ID[@]} + 4 )); }
+m_open() { # m_open ID: its sub-items are shown from the start
+  local i; for i in "${!M_ID[@]}"; do [ "${M_ID[$i]}" != "$1" ] || M_OPEN[$i]=1; done
+}
+m_shown() { [ "${M_KIND[$1]}" != sub ] || [ "${M_OPEN[${M_PAR[$1]}]}" = 1 ]; } # m_shown I: not folded away
+m_draw() { # m_draw CURSOR: over the last draw
+  local i k mark lab desc w lw st fold h f rows at=0 more vis=() cnt=()
+  [ "$M_DRAWN" = 0 ] || printf '%s[%dA' "$ESC" "$M_DRAWN" >/dev/tty
+  for i in "${!M_ID[@]}"; do
+    if [ "${M_KIND[$i]}" != sub ]; then cnt[i]=0; elif [ "${M_ON[$i]}" = 1 ]; then k="${M_PAR[$i]}"; cnt[k]=$((cnt[k] + 1)); fi
+    m_shown "$i" || continue
+    [ "$i" != "$1" ] || at=${#vis[@]}
+    vis+=("$i")
+  done
+  rows="$(stty size </dev/tty 2>/dev/null | awk '{print $1}' || true)"
+  case "$rows" in ''|*[!0-9]*) rows=24 ;; esac
+  [ "$rows" -ge 8 ] || rows=24
+  rows=$((rows - 5)) # two lines above, two below, and the line of the cursor
+  [ "$at" -ge "$M_TOP" ] || M_TOP=$at
+  [ "$at" -lt $((M_TOP + rows)) ] || M_TOP=$((at - rows + 1))
+  [ $((M_TOP + rows)) -le ${#vis[@]} ] || M_TOP=$((${#vis[@]} - rows))
+  [ "$M_TOP" -ge 0 ] || M_TOP=0
+  h="(git, fzf, ripgrep, uv and the shell setup always)"; h="${h:0:$((COLS > 27 ? COLS - 27 : 0))}"
+  more=""; [ "$M_TOP" = 0 ] || more="  $S_ELL $M_TOP more above"
+  printf '  %sChoose what to install%s  %s%s%s%s[K\n%s%s%s%s[K\n' "$TB" "$TN" "$TD" "$h" "$TN" "$ESC" "$TD" "$more" "$TN" "$ESC" >/dev/tty
+  for i in "${vis[@]:$M_TOP:$rows}"; do
+    lab="${M_LABEL[$i]}"; desc="${M_DESC[$i]}"
+    st=""; fold=" "
+    if [ "${M_KIND[$i]}" = off ]; then mark="$TD$S_DOT$TN"; st="$TD"
+    elif [ "${M_ON[$i]}" = 1 ]; then mark="$TG$S_ON$TN"; else mark="$TD$S_OFF$TN"; fi
+    if [ "${M_KIND[$i]}" = sub ]; then
+      [ "${M_ON[${M_PAR[$i]}]}" = 1 ] || { mark="$TD$S_OFF$TN"; st="$TD"; }
+      lab="  $lab"
+    elif [ "${M_SUBS[$i]}" -gt 0 ]; then
+      if [ "${M_OPEN[$i]}" = 1 ]; then fold="$S_OPEN"; else fold="$S_FOLD"; fi
+      [ "${M_ON[$i]}" = 0 ] || lab="$lab (${cnt[$i]}/${M_SUBS[$i]})"
+    fi
+    lw=$((COLS - 6 - ${#S_ON})); [ "$lw" -lt 33 ] || lw=33; [ "$lw" -gt 0 ] || lw=1
+    lab="$(printf "%-${lw}s" "${lab:0:$lw}")"
+    w=$((COLS - lw - 6 - ${#S_ON})); [ "$w" -gt 0 ] || w=0
+    desc="${desc:0:$w}"
+    if [ "$i" = "$1" ]; then # the current row: reversed from end to end, so without colours of its own
+      mark="${mark#"$TD"}"; mark="${mark#"$TG"}"; mark="${mark%"$TN"}"
+      printf '%s %s %s %s %s%*s%s%s[K\n' "$TV" "$mark" "$fold" "$lab" "$desc" $((w - ${#desc})) "" "$TN" "$ESC" >/dev/tty
+      continue
+    fi
+    printf ' %s %s%s%s %s%s%s %s%s%s%s[K\n' "$mark" "$TD" "$fold" "$TN" "$st" "$lab" "$TN" "$TD" "$desc" "$TN" "$ESC" >/dev/tty
+  done
+  k=$((${#vis[@]} - M_TOP - rows)); more=""; if [ "$k" -gt 0 ]; then M_DRAWN=$((rows + 4)); more="  $S_ELL $k more below"; else M_DRAWN=$((${#vis[@]} - M_TOP + 4)); fi
+  if [ "$UTF" = 1 ]; then f="↑↓ move  → open  ← close"; else f="Up/Down move  Right open  Left close"; fi
+  f="$f  Space toggle  a all  n none  Enter continue  q quit"
+  printf '%s%s%s%s[K\n  %s%s%s%s[K\n%s[J' "$TD" "$more" "$TN" "$ESC" "$TD" "${f:0:$((COLS > 3 ? COLS - 3 : 0))}" "$TN" "$ESC" "$ESC" >/dev/tty
+}
 m_key() { # -> KEY
   local k="" k2=""
   IFS= read -rsn1 k </dev/tty || k=q
   if [ "$k" = "$ESC" ]; then IFS= read -rsn2 -t 1 k2 </dev/tty || true; k="ESC$k2"; fi
   KEY="$k"
 }
-m_pick() { [ "${M_KIND[$1]}" != off ]; } # m_pick I: can the cursor stop here
+m_pick() { [ "${M_KIND[$1]}" != off ] && m_shown "$1"; } # m_pick I: can the cursor stop here
 m_run() {
-  local cur=0 n=${#M_ID[@]} i j L
-  L="$(m_lines)"
+  local cur=0 n=${#M_ID[@]} i j
   while ! m_pick "$cur" && [ "$cur" -lt $((n - 1)) ]; do cur=$((cur + 1)); done
   printf '%s[?25l' "$ESC" >/dev/tty; stty -echo </dev/tty 2>/dev/null || true
   m_draw "$cur"
@@ -589,24 +620,25 @@ m_run() {
     case "$KEY" in
       "ESC[A"|"ESCOA"|k) j=$cur; while [ "$j" -gt 0 ]; do j=$((j - 1)); m_pick "$j" && { cur=$j; break; }; done ;;
       "ESC[B"|"ESCOB"|j) j=$cur; while [ "$j" -lt $((n - 1)) ]; do j=$((j + 1)); m_pick "$j" && { cur=$j; break; }; done ;;
+      "ESC[C"|"ESCOC"|l) [ "${M_SUBS[$cur]}" = 0 ] || M_OPEN[$cur]=1 ;;
+      "ESC[D"|"ESCOD"|h) cur=${M_PAR[$cur]}; M_OPEN[$cur]=0 ;; # on a sub-item: closes its group
       " "|x)
         if [ "${M_KIND[$cur]}" = sub ]; then
-          j=$cur; while [ "$j" -gt 0 ]; do j=$((j - 1)); [ "${M_KIND[$j]}" = main ] && break; done
+          j=${M_PAR[$cur]}
           if [ "${M_ON[$j]}" = 0 ]; then M_ON[$j]=1; M_ON[$cur]=1
           elif [ "${M_ON[$cur]}" = 1 ]; then M_ON[$cur]=0; else M_ON[$cur]=1; fi
         elif m_pick "$cur"; then
           if [ "${M_ON[$cur]}" = 1 ]; then M_ON[$cur]=0; else M_ON[$cur]=1; fi
         fi ;;
-      a|A) for i in "${!M_ID[@]}"; do m_pick "$i" && M_ON[$i]=1; done ;;
-      n|N) for i in "${!M_ID[@]}"; do m_pick "$i" && M_ON[$i]=0; done ;;
+      a|A) for i in "${!M_ID[@]}"; do [ "${M_KIND[$i]}" = off ] || M_ON[$i]=1; done ;;
+      n|N) for i in "${!M_ID[@]}"; do [ "${M_KIND[$i]}" = off ] || M_ON[$i]=0; done ;;
       "") break ;;
       q|Q) printf '%s[?25h' "$ESC" >/dev/tty; stty echo </dev/tty 2>/dev/null || true
            printf '\n  Nothing changed.\n' >/dev/tty; exit 0 ;;
     esac
-    printf '%s[%dA' "$ESC" "$L" >/dev/tty
     m_draw "$cur"
   done
-  printf '%s[%dA%s[J%s[?25h' "$ESC" "$L" "$ESC" "$ESC" >/dev/tty; stty echo </dev/tty 2>/dev/null || true
+  printf '%s[%dA%s[J%s[?25h' "$ESC" "$M_DRAWN" "$ESC" "$ESC" >/dev/tty; stty echo </dev/tty 2>/dev/null || true
 }
 m_value() { # m_value ID -> 1 / 0
   local i; for i in "${!M_ID[@]}"; do [ "${M_ID[$i]}" = "$1" ] && { echo "${M_ON[$i]}"; return; }; done; echo 0
@@ -653,6 +685,8 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
       m_add "spice:$nm" "$lab" "$d" sub "$on"
     done
   fi
+  [ -z "${NEW_PLUGINS:-}" ] || m_open claude # something new in a group: shown
+  [ -z "${NEW_MY_SKILLS:-}" ] || m_open myskills
   m_run
   INSTALL_NVIM="$(m_value nvim)"; INSTALL_TMUX="$(m_value tmux)"
   INSTALL_CLAUDE="$(m_value claude)"; CLAUDE_GIT_HOOK="$(m_value claude-githook)"
