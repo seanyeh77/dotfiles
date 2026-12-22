@@ -2613,7 +2613,7 @@ if [ "$INSTALL_SPICETIFY" = 1 ] && [ "$NEED_SPICE_APPLY" = 1 ] && spot_themed; t
 fi
 if [ "$KARA_NEW" = 1 ]; then
   NEXT+=("Karabiner-Elements: open it once and allow its driver extension, Input Monitoring and Accessibility in System Settings")
-  NEXT+=("Turn off the shortcut \"Select the previous input source\" (F18): System Settings > Keyboard > Keyboard Shortcuts > Input Sources")
+  NEXT+=("Turn on the shortcut \"Select the previous input source\" and set it to F18 (what Caps Lock sends to get to Chinese): System Settings > Keyboard > Keyboard Shortcuts > Input Sources")
 fi
 [ "${DOCKER_RELOGIN:-0}" = 1 ] && NEXT+=("Docker: log out and back in (or run: newgrp docker), then docker runs without sudo")
 [ "${DOCKER_NO_SERVICE:-0}" = 1 ] && NEXT+=("Docker: no systemd here, so the daemon was not started (run: sudo dockerd &)")
