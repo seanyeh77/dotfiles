@@ -41,6 +41,7 @@ jobs:
         run: |
           mkdir -p ~/.config/karabiner
           echo '{"profiles":[{"name":"Default profile","selected":true,"complex_modifications":{"rules":[{"description":"dotfiles: right Option is Hyper (Control + Option + Shift + Command)","manipulators":[]}]}}]}' > ~/.config/karabiner/karabiner.json
+          python3 ci/hotkey.py > "$RUNNER_TEMP/hotkey.before"; cat "$RUNNER_TEMP/hotkey.before"
       - name: install.sh
         timeout-minutes: 25
         run: echo "PATH=$HOME/.local/bin:$PATH" >> "$GITHUB_ENV"; ${{ matrix.bash || 'bash' }} install.sh 2>&1 | tee "$RUNNER_TEMP/install.log"
@@ -64,10 +65,11 @@ jobs:
           cmp karabiner/input-source.json "$K/assets/complex_modifications/input-source.json"
           grep -F "$R" "$K/karabiner.json"
           if grep -F "right Option is Hyper" "$K/karabiner.json"; then exit 1; fi
-          grep -q "Select the previous input source" "$RUNNER_TEMP/install.log"
+          python3 ci/hotkey.py | tee "$RUNNER_TEMP/hotkey.on"; grep -Fx 'on [65535, 79, 8388608]' "$RUNNER_TEMP/hotkey.on"
           INSTALL_KARABINER=0 INSTALL_NVIM=0 INSTALL_TMUX=0 INSTALL_CLAUDE=0 INSTALL_PI=0 /bin/bash install.sh 2>&1 | tee "$RUNNER_TEMP/install-off.log"
           grep -q "Caps Lock rule removed" "$RUNNER_TEMP/install-off.log"
           if grep -F "dotfiles: " "$K/karabiner.json"; then exit 1; fi
+          python3 ci/hotkey.py | diff "$RUNNER_TEMP/hotkey.before" -                 # the shortcut is what it was
           [ -d /Applications/Karabiner-Elements.app ]
       - name: started from zsh or sh, the installer hands over to bash
         if: runner.os == 'macOS'

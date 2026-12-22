@@ -487,6 +487,56 @@ elif [ ! -d "$KARA_APP" ] && sudo_none; then KARA_BLOCK="installing it needs sud
 kara_has() { # kara_has DESCRIPTION...: is one of these rules in karabiner.json
   local r; for r in "$@"; do grep -qsF "\"$r\"" "$KARA_DIR/karabiner.json" && return 0; done; return 1
 }
+KARA_KEY_WAS="$STATE_DIR/karabiner-shortcut" # the shortcut before it was changed here, to put it back
+kara_key() { # kara_key check|set|restore: macOS's shortcut "Select the previous input source" on F18, which the rule sends
+  # check: is it on F18. set / restore print "changed" when they changed it; restore leaves one changed since alone
+  python3 - "$1" "$KARA_KEY_WAS" <<'PY' || return 1
+import json, os, plistlib, subprocess, sys
+op, was = sys.argv[1:]
+DOMAIN, KEYS, ID = "com.apple.symbolichotkeys", "AppleSymbolicHotKeys", "60"  # 60: the previous input source
+F18 = {"enabled": True, "value": {"type": "standard", "parameters": [65535, 79, 0x800000]}}
+def read():
+    out = subprocess.run(["defaults", "export", DOMAIN, "-"], check=True, stdout=subprocess.PIPE).stdout
+    return plistlib.loads(out) if out.strip() else {}
+def on_f18():
+    e = read().get(KEYS, {}).get(ID) or {}
+    p = [int(x) for x in e.get("value", {}).get("parameters", [])]
+    return bool(int(e.get("enabled", 0))) and len(p) == 3 and p[1] == 79 and not p[2] & 0x1E0000  # no modifier keys
+def write(entry):
+    xml = plistlib.dumps(entry).decode()
+    xml = xml[xml.index("<dict>"):xml.rindex("</plist>")].strip()
+    subprocess.run(["defaults", "write", DOMAIN, KEYS, "-dict-add", ID, xml], check=True)
+if op == "check":
+    sys.exit(0 if on_f18() else 1)
+if op == "set":
+    if on_f18():
+        sys.exit(0)
+    if not os.path.exists(was):
+        os.makedirs(os.path.dirname(was), exist_ok=True)
+        with open(was + ".tmp", "w") as h:
+            json.dump(read().get(KEYS, {}).get(ID), h)
+        os.replace(was + ".tmp", was)
+    write(F18)
+    if not on_f18():
+        sys.exit("the shortcut was not saved")
+    print("changed")
+else:
+    with open(was) as h:
+        entry = json.load(h)
+    if on_f18():
+        if entry is not None:
+            write(entry)
+        else:  # there was no entry (macOS's default): defaults cannot delete one inside a dict
+            conf = read()
+            del conf[KEYS][ID]
+            subprocess.run(["defaults", "import", DOMAIN, "-"], check=True, input=plistlib.dumps(conf))
+        print("changed")
+    os.remove(was)
+PY
+  # have the running session read it (else it applies at the next login)
+  local a=/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings
+  [ "$1" = check ] || [ ! -x "$a" ] || "$a" -u >/dev/null 2>&1 || true
+}
 kara_rule() { # kara_rule add|remove RULES-FILE: changes karabiner.json, prints "changed" when it did
   # add: into the selected profile, before the other rules (the first match wins), or in place of the one with
   # the same description. remove: from every profile. Karabiner loads the file again by itself.
@@ -1370,12 +1420,14 @@ fi
 ARCH_UPG=0; [ "$PM" = pacman ] && { [ "$NEED_OS" = 1 ] || [ "$NEED_DOCKER" = 1 ] || [ "$NEED_TSC" = 1 ]; } && ARCH_UPG=1
 [ "$ARCH_UPG" = 1 ] && sys_plan "system upgrade" "pacman -Syu: Arch supports installing only on an up-to-date system"
 [ "$SPOT_FIX" = 1 ] && { NEED_SYS=1; sys_plan "Spotify's folder" "give $SPOT_DIR to $(id -un) (owner, not writable for others), so Spicetify can change it (again after each Spotify update)"; }
-NEED_KARA=0; RM_KARA=0
+NEED_KARA=0; RM_KARA=0; RM_KARA_KEY=0
 if [ "$INSTALL_KARABINER" = 1 ]; then
   [ -d "$KARA_APP" ] || { NEED_KARA=1; NEED_SYS=1; sys_plan "Karabiner-Elements" "new, brew install --cask, asks for your password (sudo)"; }
   kara_has "$KARA_RULE" || user_plan "Karabiner rule" "new, Caps Lock switches English / Chinese, held it is Hyper (~/.config/karabiner/karabiner.json)"
-elif [ "$OS" = Darwin ] && [ "$KARA_OFF" = 1 ] && kara_has "$KARA_RULE" "${KARA_OLD[@]}"; then
-  RM_KARA=1; user_plan "Karabiner rule" "removed from ~/.config/karabiner/karabiner.json; the app stays"
+  { [ "$NEED_BREW" = 0 ] && kara_key check 2>/dev/null; } || user_plan "Keyboard shortcut" "\"Select the previous input source\" on, F18 (what Caps Lock sends)"
+elif [ "$OS" = Darwin ] && [ "$KARA_OFF" = 1 ]; then
+  if kara_has "$KARA_RULE" "${KARA_OLD[@]}"; then RM_KARA=1; user_plan "Karabiner rule" "removed from ~/.config/karabiner/karabiner.json; the app stays"; fi
+  if [ -f "$KARA_KEY_WAS" ]; then RM_KARA_KEY=1; user_plan "Keyboard shortcut" "\"Select the previous input source\" back to what it was"; fi
 fi
 [ "$NEED_DOCKER_GROUP" = 1 ] && sys_plan "docker group" "add $(id -un), to run docker without sudo (takes effect at your next login)"
 NPM_FIX=0
@@ -1737,7 +1789,7 @@ if [ "$SPOT_FIX" = 1 ]; then
     failed "Spicetify (Spotify's folder $SPOT_DIR is not writable for you; needs sudo)"; NEED_SPICE_APPLY=0
   fi
 fi
-KARA_NEW=0 # installed, or the rule added, in this run: what is left to do by hand is listed under Next
+KARA_KEY=""; KARA_NEW=0 # installed, or the rule added, in this run: what is left to do by hand is listed under Next
 if [ "$NEED_KARA" = 1 ]; then
   step "Installing Karabiner-Elements"
   # brew asks for the password itself: it drops a sudo that is already open when it starts
@@ -2455,10 +2507,21 @@ if [ "$INSTALL_KARABINER" = 1 ]; then # after uv and Python: it needs python3
   if ! v="$(kara_rule add "$SRC/karabiner/input-source.json")"; then
     failed "Karabiner rule (could not change ~/.config/karabiner/karabiner.json, see the log; or add it in Karabiner's Settings > Complex Modifications)"
   elif [ -n "$v" ]; then did "Karabiner: Caps Lock switches between English and Chinese, held it is Hyper"; KARA_NEW=1; fi
-elif [ "$RM_KARA" = 1 ]; then
+  step "Setting the shortcut for the previous input source to F18"
+  if ! v="$(kara_key set)"; then
+    failed "Keyboard shortcut (could not set \"Select the previous input source\" to F18)"; KARA_KEY=failed
+  elif [ -n "$v" ]; then did "Keyboard shortcut: \"Select the previous input source\" is F18 now"; KARA_KEY=new; fi
+fi
+if [ "$RM_KARA" = 1 ]; then
   step "Removing the Caps Lock rule from Karabiner-Elements"
   if kara_rule remove "$SRC/karabiner/input-source.json" >/dev/null; then did "Karabiner: Caps Lock rule removed (the app stays)"
   else failed "Karabiner rule removal (could not change ~/.config/karabiner/karabiner.json, see the log; or remove it in Karabiner's Settings > Complex Modifications)"; fi
+fi
+if [ "$RM_KARA_KEY" = 1 ]; then
+  step "Putting the shortcut for the previous input source back"
+  if ! v="$(kara_key restore)"; then failed "Keyboard shortcut (could not put \"Select the previous input source\" back)"
+  elif [ -n "$v" ]; then did "Keyboard shortcut: \"Select the previous input source\" is what it was before"
+  else note "changed since, left as it is"; fi
 fi
 if [ "$INSTALL_NVIM" = 1 ]; then
   has nvim || die "Neovim is not installed"
@@ -2613,8 +2676,11 @@ if [ "$INSTALL_SPICETIFY" = 1 ] && [ "$NEED_SPICE_APPLY" = 1 ] && spot_themed; t
 fi
 if [ "$KARA_NEW" = 1 ]; then
   NEXT+=("Karabiner-Elements: open it once and allow its driver extension, Input Monitoring and Accessibility in System Settings")
-  NEXT+=("Turn on the shortcut \"Select the previous input source\" and set it to F18 (what Caps Lock sends to get to Chinese): System Settings > Keyboard > Keyboard Shortcuts > Input Sources")
 fi
+case "$KARA_KEY" in
+  new) NEXT+=("If Caps Lock does not get you to Chinese, log out and in once (its shortcut, F18, may only apply then)") ;;
+  failed) NEXT+=("Turn on the shortcut \"Select the previous input source\" and set it to F18 (what Caps Lock sends to get to Chinese): System Settings > Keyboard > Keyboard Shortcuts > Input Sources") ;;
+esac
 [ "${DOCKER_RELOGIN:-0}" = 1 ] && NEXT+=("Docker: log out and back in (or run: newgrp docker), then docker runs without sudo")
 [ "${DOCKER_NO_SERVICE:-0}" = 1 ] && NEXT+=("Docker: no systemd here, so the daemon was not started (run: sudo dockerd &)")
 [ "${docker_ok:-0}" = 1 ] && [ "$PM" = brew ] && NEXT+=("Docker: open Docker Desktop once (Applications) to finish its setup")
