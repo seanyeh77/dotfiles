@@ -52,9 +52,50 @@ term_cols
 SPIN_PID=""; STEP_LABEL=""; STEP_T0=0; STEP_BAD=0; STEP_MSGS=()
 TILDE="~" # for ${PATH_VAR/#$HOME/$TILDE}: a literal ~ there is expanded (bash 4.3+) or keeps its \ (3.2)
 last_line() { tail -n 1 "$1" 2>/dev/null | tr -d '\r' | sed "s/${ESC}\[[0-9;?]*[A-Za-z]//g; /^==> /d; /^!! /d" || true; }
-spin_line() { # spin_line FRAME LABEL SECONDS LOG: "⠋ label 12s  last line of LOG", cut to the window
+doing() { # doing TEXT [LOG]: what the current step is at, shown behind it instead of the log's last line,
+  # with what the package manager writes to LOG in a few words: "updating node 1/3: downloading icu4c"
+  [ -z "$1" ] || printf '   %s\n' "$1"
+  printf '%s\n%s\n' "$1" "${2:-}" > "$TMP/doing"
+}
+pm_doing() { # pm_doing LOG: the last thing brew, apt, dnf, pacman or zypper said it does; nothing when unclear
+  tail -n 60 "$1" 2>/dev/null | tr '\r' '\n' | sed "s/${ESC}\[[0-9;?]*[A-Za-z]//g" | awk '
+    function say(verb, name) { sub(/[:,(].*/, "", name); sub(/\.+$/, "", name); out = name == "" ? out : verb " " name }
+    function rpm(name) { if (!sub(/-[0-9]+:.*$/, "", name)) sub(/-[^-]+-[^-]+$/, "", name); sub(/-$/, "", name); return name }
+    /\[t=[0-9]+s\]$/                    { out = ""; next }                    # an earlier step
+    /^==> Fetching downloads for/       { out = "downloading"; next }
+    /^==> Fetching dependencies for/    { out = "downloading"; next }
+    /^==> Fetching /                    { say("downloading", $3); next }
+    $2 == "Bottle" && $3 != "Manifest"  { say("downloading", $3); next }
+    /^==> Installing dependencies for/  { next }
+    /^==> Installing .* dependency: /   { sub(/.* dependency: /, ""); say("installing", $1); next }
+    /^==> (Installing|Upgrading) [^ ]+$/ { say("installing", $3); next }
+    /^==> Pouring /                     { sub(/--.*/, "", $3); say("installing", $3); next }
+    /^==> Running `brew cleanup/        { out = "cleaning up"; next }
+    /^Get:[0-9]+ /                      { say("downloading", $5); next }      # apt
+    /^Unpacking /                       { say("installing", $2); next }
+    /^Setting up /                      { say("setting up", $3); next }
+    /^Processing triggers for /         { out = "finishing"; next }
+    /^\[ *[0-9]+\/[0-9]+\] Installing / { sub(/^\[[^]]*\] Installing /, ""); say("installing", rpm($1)); next } # dnf 5
+    /^\[ *[0-9]+\/[0-9]+\] [^ ]+-[0-9]+:/ { sub(/^\[[^]]*\] /, ""); say("downloading", rpm($1)); next }
+    /^ *Installing +: /                 { say("installing", rpm($3)); next }  # dnf 4, yum
+    /^\([0-9]+\/[0-9]+\): .*\.rpm /     { say("downloading", rpm($2)); next }
+    /^Retrieving: /                     { say("downloading", rpm($2)); next } # zypper
+    /^\( *[0-9]+\/[0-9]+\) Installing: / { sub(/^\([^)]*\) Installing: /, ""); say("installing", rpm($1)); next }
+    /^ [^ ]+-[^-]+-[^-]+-[^-]+ downloading\.\.\./ { sub(/-[^-]+-[^-]+-[^-]+$/, "", $1); say("downloading", $1); next } # pacman
+    /^(installing|upgrading) [^ ]+\.\.\.$/ { say("installing", $2); next }
+    END { print out }' || true
+}
+step_detail() { # step_detail LOG: the text behind the spinner
+  local text="" log="" act=""
+  if [ -n "${TMP:-}" ] && [ -s "$TMP/doing" ]; then
+    { IFS= read -r text; IFS= read -r log; } < "$TMP/doing" || true
+    [ -z "$log" ] || act="$(pm_doing "$log")"
+    printf '%s' "$text${text:+${act:+: }}$act"
+  else last_line "$1"; fi
+}
+spin_line() { # spin_line FRAME LABEL SECONDS TEXT: "⠋ label 12s  text", cut to the window
   local lab="${2:0:$((COLS > 30 ? COLS - 16 : 14))}" d w
-  d="$(last_line "$4")"; w=$((COLS - ${#lab} - 14)); [ "$w" -gt 0 ] || w=0
+  d="$4"; w=$((COLS - ${#lab} - 14)); [ "$w" -gt 0 ] || w=0
   printf '\r%s[K  %s%s%s %s %s%ss  %s%s' "$ESC" "$TC" "$1" "$TN" "$lab" "$TD" "$3" "${d:0:$w}" "$TN"
 }
 spin_start() {
@@ -65,7 +106,7 @@ spin_start() {
     i=0
     while :; do
       [ $((i % 5)) = 0 ] && term_cols
-      spin_line "${SPIN_FRAMES[$((i % ${#SPIN_FRAMES[@]}))]}" "$label" "$((SECONDS - t0))" "$INSTALL_LOG" >&3
+      spin_line "${SPIN_FRAMES[$((i % ${#SPIN_FRAMES[@]}))]}" "$label" "$((SECONDS - t0))" "$(step_detail "$INSTALL_LOG")" >&3
       i=$((i + 1)); sleep 0.2 2>/dev/null || sleep 1
     done
   ) &
@@ -89,7 +130,7 @@ step_end() { # finish the current step: "✓ label (12s)", or "!" when something
 }
 step() { # step LABEL: start a step (and end the previous one)
   step_end
-  STEP_LABEL="$*"; STEP_T0="$SECONDS"; STEP_BAD=0
+  STEP_LABEL="$*"; STEP_T0="$SECONDS"; STEP_BAD=0; [ -z "${TMP:-}" ] || rm -f "$TMP/doing"
   printf '==> %s [t=%ss]\n' "$*" "$SECONDS"   # the log, or the screen when not on a terminal
   spin_start "$*"
 }
@@ -158,7 +199,7 @@ jobs_draw() { # one line per job: its result once it is done (its .rc file exist
       if [ "$rc" = 0 ] && ! grep -q '^failed' "$jd.res"; then m="$G$S_OK$N"; else m="$Y$S_WARN$N"; fi
       printf '\r%s[K  %s %s %s(%ss)%s\n' "$ESC" "$m" "${lab:0:$((COLS > 30 ? COLS - 12 : 18))}" "$D" "$el" "$N" >&3
     else
-      { spin_line "${SPIN_FRAMES[$((J_TICK % ${#SPIN_FRAMES[@]}))]}" "$lab" "$((SECONDS - J_T0[i]))" "$jd.log"; echo; } >&3
+      { spin_line "${SPIN_FRAMES[$((J_TICK % ${#SPIN_FRAMES[@]}))]}" "$lab" "$((SECONDS - J_T0[i]))" "$(last_line "$jd.log")"; echo; } >&3
     fi
   done
 }
@@ -1574,16 +1615,19 @@ if [ "$NEED_OS" = 1 ] && [ "$SUDO_OK" = 1 ]; then
   fi
   step "Installing OS packages"
   if [ ${#MISS_REQ[@]} -gt 0 ]; then
+    doing "" "$INSTALL_LOG"
     if ! pm_add "${MISS_REQ[@]}"; then
       die "could not install OS packages: ${MISS_REQ[*]}"
     fi
     for p in "${MISS_REQ[@]}"; do sys_did "$p $(pkg_installed_version "$p")"; done
   fi
-  for p in ${MISS_OPT[@]+"${MISS_OPT[@]}"}; do
-    if pm_add "$p" >/dev/null 2>&1; then sys_did "$p $(pkg_installed_version "$p")"
+  n=0; for p in ${MISS_OPT[@]+"${MISS_OPT[@]}"}; do
+    n=$((n + 1)); : > "$TMP/os-pkg.log"; doing "$p $n/${#MISS_OPT[@]}" "$TMP/os-pkg.log"
+    if pm_add "$p" > "$TMP/os-pkg.log" 2>&1; then sys_did "$p $(pkg_installed_version "$p")"
     else failed "$p (optional OS package, not available)"; fi
   done
-  for p in ${BREW_UPG[@]+"${BREW_UPG[@]}"}; do
+  n=0; for p in ${BREW_UPG[@]+"${BREW_UPG[@]}"}; do
+    n=$((n + 1)); : > "$TMP/brew-upgrade.log"; doing "updating $p $n/${#BREW_UPG[@]}" "$TMP/brew-upgrade.log"
     v="$(pkg_installed_version "$p")"
     HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1 brew upgrade --formula "$p" > "$TMP/brew-upgrade.log" 2>&1 || true
     if [ "$(pkg_installed_version "$p")" != "$v" ]; then sys_did "$p $(pkg_installed_version "$p") (was $v)"
