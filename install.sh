@@ -31,14 +31,14 @@ if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ "${DOTFILES_PLAIN:-0}" != 1 ]; t
 HAS_TTY=0; ( exec </dev/tty ) 2>/dev/null && HAS_TTY=1
 case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) UTF=1 ;; *) UTF=0 ;; esac
 ESC=$'\033'
-TB="${ESC}[1m"; TD="${ESC}[2m"; TV="${ESC}[7m"; TG="${ESC}[32m"; TY="${ESC}[33m"; TR="${ESC}[31m"; TC="${ESC}[36m"; TN="${ESC}[0m"
+TB="${ESC}[1m"; TD="${ESC}[2m"; TG="${ESC}[32m"; TY="${ESC}[33m"; TR="${ESC}[31m"; TC="${ESC}[36m"; TN="${ESC}[0m"
 if [ "$UI" = 1 ]; then B="$TB"; D="$TD"; G="$TG"; Y="$TY"; R="$TR"; C="$TC"; N="$TN"
 else B=""; D=""; G=""; Y=""; R=""; C=""; N=""; fi
 if [ "$UTF" = 1 ]; then
-  S_OK="✓"; S_BAD="✗"; S_WARN="!"; S_NEW="+"; S_UP="↑"; S_TO="→"; S_DOT="·"; S_ON="◉"; S_OFF="○"; S_ELL="…"; S_FOLD="▸"; S_OPEN="▾"
+  S_OK="✓"; S_BAD="✗"; S_WARN="!"; S_NEW="+"; S_UP="↑"; S_TO="→"; S_DOT="·"; S_ON="◉"; S_OFF="○"; S_ELL="…"; S_BAR="┃"; S_FOLD="▸"; S_OPEN="▾"
   SPIN_FRAMES=("⠋" "⠙" "⠹" "⠸" "⠼" "⠴" "⠦" "⠧" "⠇" "⠏")
 else
-  S_OK="ok"; S_BAD="xx"; S_WARN="!"; S_NEW="+"; S_UP="^"; S_TO="->"; S_DOT="-"; S_ON="[x]"; S_OFF="[ ]"; S_ELL="..."; S_FOLD="+"; S_OPEN="-"
+  S_OK="ok"; S_BAD="xx"; S_WARN="!"; S_NEW="+"; S_UP="^"; S_TO="->"; S_DOT="-"; S_ON="[x]"; S_OFF="[ ]"; S_ELL="..."; S_BAR="|"; S_FOLD="+"; S_OPEN="-"
   SPIN_FRAMES=("|" "/" "-" "\\")
 fi
 COLS=80
@@ -556,7 +556,7 @@ m_open() { # m_open ID: its sub-items are shown from the start
 }
 m_shown() { [ "${M_KIND[$1]}" != sub ] || [ "${M_OPEN[${M_PAR[$1]}]}" = 1 ]; } # m_shown I: not folded away
 m_draw() { # m_draw CURSOR: over the last draw
-  local i k mark lab desc w lw st fold h f rows at=0 more vis=() cnt=()
+  local i k mark lab desc w lw bar st fold h f rows at=0 more vis=() cnt=()
   [ "$M_DRAWN" = 0 ] || printf '%s[%dA' "$ESC" "$M_DRAWN" >/dev/tty
   for i in "${!M_ID[@]}"; do
     if [ "${M_KIND[$i]}" != sub ]; then cnt[i]=0; elif [ "${M_ON[$i]}" = 1 ]; then k="${M_PAR[$i]}"; cnt[k]=$((cnt[k] + 1)); fi
@@ -587,16 +587,11 @@ m_draw() { # m_draw CURSOR: over the last draw
       if [ "${M_OPEN[$i]}" = 1 ]; then fold="$S_OPEN"; else fold="$S_FOLD"; fi
       [ "${M_ON[$i]}" = 0 ] || lab="$lab (${cnt[$i]}/${M_SUBS[$i]})"
     fi
-    lw=$((COLS - 6 - ${#S_ON})); [ "$lw" -lt 33 ] || lw=33; [ "$lw" -gt 0 ] || lw=1
+    lw=$((COLS - 8 - ${#S_ON})); [ "$lw" -lt 33 ] || lw=33; [ "$lw" -gt 0 ] || lw=1
     lab="$(printf "%-${lw}s" "${lab:0:$lw}")"
-    w=$((COLS - lw - 6 - ${#S_ON})); [ "$w" -gt 0 ] || w=0
-    desc="${desc:0:$w}"
-    if [ "$i" = "$1" ]; then # the current row: reversed from end to end, so without colours of its own
-      mark="${mark#"$TD"}"; mark="${mark#"$TG"}"; mark="${mark%"$TN"}"
-      printf '%s %s %s %s %s%*s%s%s[K\n' "$TV" "$mark" "$fold" "$lab" "$desc" $((w - ${#desc})) "" "$TN" "$ESC" >/dev/tty
-      continue
-    fi
-    printf ' %s %s%s%s %s%s%s %s%s%s%s[K\n' "$mark" "$TD" "$fold" "$TN" "$st" "$lab" "$TN" "$TD" "$desc" "$TN" "$ESC" >/dev/tty
+    w=$((COLS - lw - 8 - ${#S_ON})); [ "$w" -gt 0 ] || w=0
+    bar=" "; [ "$i" != "$1" ] || { bar="$TC$S_BAR$TN"; st="$TC$TB"; } # the current row
+    printf ' %s %s %s%s%s %s%s%s %s%s%s%s[K\n' "$bar" "$mark" "$TD" "$fold" "$TN" "$st" "$lab" "$TN" "$TD" "${desc:0:$w}" "$TN" "$ESC" >/dev/tty
   done
   k=$((${#vis[@]} - M_TOP - rows)); more=""; if [ "$k" -gt 0 ]; then M_DRAWN=$((rows + 4)); more="  $S_ELL $k more below"; else M_DRAWN=$((${#vis[@]} - M_TOP + 4)); fi
   if [ "$UTF" = 1 ]; then f="↑↓ move  → open  ← close"; else f="Up/Down move  Right open  Left close"; fi
