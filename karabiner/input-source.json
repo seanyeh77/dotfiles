@@ -1,5 +1,5 @@
 {
-  "title": "dotfiles: input source",
+  "title": "dotfiles: input source and Hyper key",
   "rules": [
     {
       "description": "dotfiles: Caps Lock switches between English and Chinese",
@@ -14,6 +14,16 @@
           "type": "basic",
           "from": { "key_code": "caps_lock", "modifiers": { "optional": ["any"] } },
           "to": [{ "select_input_source": { "input_source_id": "^com\\.apple\\.keylayout\\.ABC$" } }]
+        }
+      ]
+    },
+    {
+      "description": "dotfiles: right Option is Hyper (Control + Option + Shift + Command)",
+      "manipulators": [
+        {
+          "type": "basic",
+          "from": { "key_code": "right_option", "modifiers": { "optional": ["any"] } },
+          "to": [{ "key_code": "left_shift", "modifiers": ["left_command", "left_control", "left_option"] }]
         }
       ]
     }

@@ -48,20 +48,20 @@ jobs:
         run: |
           nvim --headless -c "luafile ci/verify.lua" 2>&1 | tee "$RUNNER_TEMP/verify.log"
           bash ci/verify-tmux.sh 2>&1 | tee "$RUNNER_TEMP/verify-tmux.log"
-      - name: Karabiner-Elements and its rule, then turned off (the rule goes, the app stays)
+      - name: Karabiner-Elements and its rules, then turned off (the rules go, the app stays)
         if: matrix.karabiner
         shell: bash -o pipefail {0}
         env:
           DOTFILES_DIR: ${{ github.workspace }}
         run: |
-          K="$HOME/.config/karabiner"; R="dotfiles: Caps Lock switches between English and Chinese"
+          K="$HOME/.config/karabiner"; R="dotfiles: Caps Lock switches between English and Chinese"; H="dotfiles: right Option is Hyper"
           [ -d /Applications/Karabiner-Elements.app ]
           cmp karabiner/input-source.json "$K/assets/complex_modifications/input-source.json"
-          grep -F "$R" "$K/karabiner.json"
+          grep -F "$R" "$K/karabiner.json"; grep -F "$H" "$K/karabiner.json"
           grep -q "Select the previous input source" "$RUNNER_TEMP/install.log"
           INSTALL_KARABINER=0 INSTALL_NVIM=0 INSTALL_TMUX=0 INSTALL_CLAUDE=0 INSTALL_PI=0 /bin/bash install.sh 2>&1 | tee "$RUNNER_TEMP/install-off.log"
-          grep -q "Caps Lock rule removed" "$RUNNER_TEMP/install-off.log"
-          if grep -F "$R" "$K/karabiner.json"; then exit 1; fi
+          grep -q "Caps Lock and Hyper rules removed" "$RUNNER_TEMP/install-off.log"
+          if grep -F -e "$R" -e "$H" "$K/karabiner.json"; then exit 1; fi
           [ -d /Applications/Karabiner-Elements.app ]
       - name: started from zsh or sh, the installer hands over to bash
         if: runner.os == 'macOS'
