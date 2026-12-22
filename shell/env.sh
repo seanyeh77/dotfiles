@@ -36,6 +36,11 @@ dotfiles_ssh() {
   if [ -t 0 ] && [ -t 1 ] && command -v tssh >/dev/null 2>&1; then TERM="$_t" tssh "$@"
   elif [ -t 0 ] && [ -t 1 ] && command -v trzsz >/dev/null 2>&1; then TERM="$_t" trzsz ssh "$@"
   else TERM="$_t" command ssh "$@"; fi
+  _rc=$?
+  # A dropped connection leaves on what the remote program (tmux, Claude Code) had set, and the mouse then
+  # types "0;72;42M" at the prompt: mouse and focus reports, full screen, key modes and colours off, cursor on
+  [ ! -t 1 ] || printf '\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[?1004l\033[?1047l\033[=0u\033[>4m\033[0m\033[?25h'
+  return "$_rc"
 }
 if [ -z "${CLAUDE_CODE_PLUGIN_CACHE_DIR:-}" ] && [ -z "${CLAUDE_CONFIG_DIR:-}" ]; then
   _r="$(cd -P "$HOME" >/dev/null 2>&1 && pwd -P)"
