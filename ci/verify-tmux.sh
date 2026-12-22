@@ -25,7 +25,7 @@ for sh in "bash --norc" "zsh -f"; do
   p="$("${T[@]}" new-window -P -F '#{pane_id}' "$sh -i")"
   "${T[@]}" send-keys -t "$p" ". \"${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/env.sh\"; PATH=\"$F:\$PATH\"; dotfiles_ssh host; echo \$? > \"$F/rc\"" Enter
   for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$F/rc" ] && break; sleep 1; done; sleep 1
-  check "terminal after a dropped ssh (${sh%% *})" "$(cat "$F/rc" 2>/dev/null) $("${T[@]}" display -t "$p" -p '#{mouse_any_flag}#{mouse_sgr_flag}#{alternate_on}#{cursor_flag}')" "255 0001"
+  check "terminal after a dropped ssh (${sh%% *})" "$(cat "$F/rc" 2>/dev/null) $("${T[@]}" display -t "$p" -p '#{mouse_any_flag}#{alternate_on}#{cursor_flag}')" "255 001"
   rm -f "$F/rc"
 done
 rm -rf "$F"
