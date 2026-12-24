@@ -2652,8 +2652,20 @@ if [ "$INSTALL_CODEX" = 1 ] && [ -x "$LOCAL_BIN/codex" ]; then
   codex_in() { timeout_cmd 30 "$LOCAL_BIN/codex" login status >/dev/null 2>&1; }
   if ! codex_in; then
     codex_login=(login); [ "$NO_DESKTOP" = 1 ] && codex_login+=(--device-auth)
-    sign_in "Codex" "sign in with ChatGPT now?" "$LOCAL_BIN/codex" "${codex_login[@]}" || true
-    if codex_in; then did "Codex: signed in"; else SIGNIN+=("Sign in to Codex: codex ${codex_login[*]}"); fi
+    codex_sign_in() {
+      if [ "$NO_DESKTOP" = 1 ]; then # the code is refused until the account allows it
+        printf '  Before you sign in:\n'
+        printf '  - Turn on device code sign-in, in a browser: https://chatgpt.com/#settings/Security\n'
+        printf '  - Work or school account: ask its admin to turn it on\n'
+        printf '  - No such setting: ssh -L 1455:localhost:1455 HOST, then codex login\n'
+        [ -z "${TMUX:-}" ] || printf '  - Links in tmux: Shift+Cmd+click (Ghostty)\n'
+        printf '\n'
+      fi
+      "$LOCAL_BIN/codex" "${codex_login[@]}"
+    }
+    sign_in "Codex" "sign in with ChatGPT now?" codex_sign_in || true
+    v=""; [ "$NO_DESKTOP" = 1 ] && v=" (turn on device code sign-in first: https://chatgpt.com/#settings/Security)"
+    if codex_in; then did "Codex: signed in"; else SIGNIN+=("Sign in to Codex: codex ${codex_login[*]}$v"); fi
   fi
 fi
 if [ "$INSTALL_PI" = 1 ] && [ -x "$LOCAL_BIN/pi" ]; then
