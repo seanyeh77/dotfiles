@@ -1163,7 +1163,7 @@ lk_dotfiles() { # the commit this install would use
 }
 lookup dotfiles "dotfiles" lk_dotfiles
 lk_pi() { # latest version of pi on npm
-  fetch_quiet "https://registry.npmjs.org/@mariozechner%2Fpi-coding-agent/latest" | grep -o '"version": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
+  fetch_quiet "https://registry.npmjs.org/@earendil-works%2Fpi-coding-agent/latest" | grep -o '"version": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
 }
 [ "$INSTALL_PI" = 1 ] && lookup pi "pi" lk_pi
 lk_codex() { # latest version of Codex on npm
@@ -1271,11 +1271,14 @@ if [ "$INSTALL_TMUX" = 1 ]; then
   if [ -d "$OH_MY_TMUX/.git" ]; then OMT_UPD="$(lookup_result omt)"; else NEED_OMT=1; fi
 fi
 NEED_LAZY=0; [ "$INSTALL_NVIM" = 1 ] && [ ! -d "$DATA_HOME/nvim/lazy/LazyVim" ] && NEED_LAZY=1
-PI_DIR="$LOCAL_OPT/pi"; PI_PKG="$PI_DIR/node_modules/@mariozechner/pi-coding-agent/package.json"
-pi_version() { sed -n 's/^[[:space:]]*"version": *"\([^"]*\)".*/\1/p' "$PI_PKG" 2>/dev/null | head -n 1 || true; }
+PI_DIR="$LOCAL_OPT/pi"; PI_PKG=node_modules/@earendil-works/pi-coding-agent/package.json
+PI_OLD="$PI_DIR/node_modules/@mariozechner" # its npm package until 0.73.1, which gets no more versions
+pi_version() { # pi_version [FILE]
+  sed -n 's/^[[:space:]]*"version": *"\([^"]*\)".*/\1/p' "${1:-$PI_DIR/$PI_PKG}" 2>/dev/null | head -n 1 || true
+}
 NEED_PI=0; PI_CUR=""; PI_LATEST=""
 if [ "$INSTALL_PI" = 1 ]; then
-  PI_CUR="$(pi_version)"
+  PI_CUR="$(pi_version)"; [ -n "$PI_CUR" ] || PI_CUR="$(pi_version "$PI_OLD/pi-coding-agent/package.json")"
   PI_LATEST="$(lookup_result pi)"
   outdated "$PI_CUR" "$PI_LATEST" && NEED_PI=1
 fi
@@ -2086,18 +2089,22 @@ job_ssh() { # tssh / trzsz settings and the ~/.ssh/config line for tsshd
     did "~/.ssh/config: TsshdPath ~/.local/bin/tsshd (Host * at the end)"
   fi
 }
-job_pi() { # pi: npm package in ~/.local/opt/pi (needs Node.js 20.6+), no global install
-  local v="${PI_LATEST:-latest}" nv
+job_pi() { # pi: npm package in ~/.local/opt/pi (needs Node.js 22.19+), no global install
+  local v="${PI_LATEST:-latest}" nv d="$PI_DIR"
   step "Installing pi $v in ~/.local/opt/pi"
   nv="$(node -v 2>/dev/null | tr -d v || true)"
-  if [ -z "$nv" ] || ver_lt "$nv" 20.6.0; then failed "pi (needs Node.js 20.6 or newer${nv:+, found $nv})"; return 0; fi
-  if npm install --silent --no-fund --no-audit --prefix "$PI_DIR" "@mariozechner/pi-coding-agent@$v" >/dev/null \
-     && [ -x "$PI_DIR/node_modules/.bin/pi" ]; then
+  if [ -z "$nv" ] || ver_lt "$nv" 22.19.0; then failed "pi (needs Node.js 22.19 or newer${nv:+, found $nv})"; return 0; fi
+  # over the old package: into a new folder, which takes its place once it is complete
+  if [ -d "$PI_OLD" ]; then d="$PI_DIR.new"; rm -rf "$d"; fi
+  if npm install --silent --no-fund --no-audit --prefix "$d" "@earendil-works/pi-coding-agent@$v" >/dev/null \
+     && [ -x "$d/node_modules/.bin/pi" ] && [ -n "$(pi_version "$d/$PI_PKG")" ]; then
+    if [ "$d" != "$PI_DIR" ]; then rm -rf "$PI_DIR"; mv "$d" "$PI_DIR"; fi
     ln -sf "$PI_DIR/node_modules/.bin/pi" "$LOCAL_BIN/pi"
     v="$(pi_version)"
     if [ -n "$PI_CUR" ]; then did "pi $v (was $PI_CUR)"; else did "pi $v"; fi
   else
-    failed "pi ($v, npm install @mariozechner/pi-coding-agent)"
+    [ "$d" = "$PI_DIR" ] || rm -rf "$d"
+    failed "pi ($v, npm install @earendil-works/pi-coding-agent)"
   fi
 }
 job_codex() { # Codex: npm package in ~/.local/opt/codex (the program for this machine is an optional dependency of it)
@@ -2653,9 +2660,16 @@ if [ "$INSTALL_PI" = 1 ] && [ -x "$LOCAL_BIN/pi" ]; then
   pi_in() { # an account or key saved by /login, or a key in the environment
     grep -qs '"type"' "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/auth.json" || env | grep -qE '^[A-Z_]+_(API_KEY|OAUTH_TOKEN)=.'
   }
-  if ! pi_in; then # pi has no command for it: the sign-in is /login, inside pi
-    sign_in "pi" "open it to sign in? Type /login there, and /quit when done" "$LOCAL_BIN/pi" || true
-    if pi_in; then did "pi: signed in"; else SIGNIN+=("Sign in to pi: run pi, then /login (Claude Pro / Max, ChatGPT, GitHub Copilot, ...), or set an API key such as ANTHROPIC_API_KEY"); fi
+  if ! pi_in; then
+    pi_login() { # which account, then its sign-in
+      local p a=(); [ "$NO_DESKTOP" = 1 ] && a=(--no-browser)
+      printf '  1 ChatGPT plan   2 Claude   3 GitHub Copilot   %sor a provider ID, such as openrouter%s\n' "$TD" "$TN"
+      p="$(ask_line "Account:" 1)"
+      case "$p" in 1) p=openai-codex ;; 2) p=anthropic ;; 3) p=github-copilot ;; esac
+      "$LOCAL_BIN/pi" auth login "$p" ${a[@]+"${a[@]}"}
+    }
+    sign_in "pi" "sign in to a model provider now?" pi_login || true
+    if pi_in; then did "pi: signed in"; else SIGNIN+=("Sign in to pi: pi auth login openai-codex (ChatGPT; or anthropic, github-copilot, ...), or set an API key such as ANTHROPIC_API_KEY"); fi
   fi
 fi
 MCP_MUST=(); MCP_OPT=""

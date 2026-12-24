@@ -51,10 +51,17 @@ jobs:
           INSTALL_CLAUDE: ${{ matrix.claude && '1' || '0' }}
           INSTALL_KARABINER: ${{ matrix.karabiner && '1' || '0' }}
           INSTALL_CODEX: "1"
+          INSTALL_PI: "1"
       - name: verify
         run: |
           nvim --headless -c "luafile ci/verify.lua" 2>&1 | tee "$RUNNER_TEMP/verify.log"
           bash ci/verify-tmux.sh 2>&1 | tee "$RUNNER_TEMP/verify-tmux.log"
+      - name: pi runs, from its present npm package
+        run: |
+          case "$(node -p 'require("fs").realpathSync(process.env.HOME + "/.local/bin/pi")')" in *"/@earendil-works/pi-coding-agent/"*) ;; *) exit 1 ;; esac
+          "$HOME/.local/bin/pi" --version
+          "$HOME/.local/bin/pi" auth --help | grep "auth login"   # what the installer runs to sign in
+          [ ! -e "$HOME/.local/opt/pi/node_modules/@mariozechner" ]
       - name: Codex runs, and nothing of its download stays
         run: |
           [ "$(readlink "$HOME/.local/bin/codex")" = "$HOME/.local/opt/codex/node_modules/.bin/codex" ]
