@@ -2610,22 +2610,81 @@ if [ "$INSTALL_CLAUDE" = 1 ]; then
   fi
 fi
 
-# ---------- GitHub CLI: sign in once ----------
-GH_SIGNIN=0
+# ---------- Sign in once: GitHub CLI, Claude Code, Codex, pi, Claude's MCP servers ----------
+# no desktop here (a server, or over ssh): print the page instead of trying to open a browser
+NO_DESKTOP=0
+if [ -n "${SSH_CONNECTION:-}" ] || { [ "$OS" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then NO_DESKTOP=1; fi
+sign_in() { # sign_in LABEL QUESTION CMD...: ask, then run CMD on the terminal; false when not asked or not wanted
+  local label="$1" q="$2" old; shift 2
+  [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ] || return 1
+  step_end # the line of the previous step is finished before the question
+  ask_yn "$TB$label$TN: $q" later || return 1
+  printf '%s[?25h' "$ESC" >/dev/tty
+  while IFS= read -rsn1 -t 0.3 _ </dev/tty 2>/dev/null; do :; done
+  old="$(trap -p INT)"; trap : INT # Ctrl-C ends this sign-in, not the installer
+  "$@" </dev/tty >/dev/tty 2>&1 || true
+  trap - INT; eval "$old"
+  printf '\n' >/dev/tty
+}
+SIGNIN=() # the ones left, for the next steps
 if [ "$INSTALL_GH" = 1 ] && has gh && ! gh auth status >/dev/null 2>&1; then
-  if [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ]; then
-    step_end # the line of the previous step is finished before the question
-    if ask_yn "${TB}GitHub CLI${TN}: sign in to GitHub now?" later; then
-      printf '%s[?25h' "$ESC" >/dev/tty
-      while IFS= read -rsn1 -t 0.3 _ </dev/tty 2>/dev/null; do :; done
-      # no desktop here (a server, or over ssh): print the page instead of trying to open a browser
-      b="${GH_BROWSER:-}"; if [ -n "${SSH_CONNECTION:-}" ] || { [ "$OS" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then
-        b="${b:-echo Open this page on your own computer and enter the code:}"; fi
-      GH_BROWSER="$b" GLAMOUR_STYLE="${GLAMOUR_STYLE:-dark}" gh auth login -h github.com </dev/tty >/dev/tty 2>&1 || true
-      printf '\n' >/dev/tty
+  b="${GH_BROWSER:-}"; [ "$NO_DESKTOP" = 1 ] && b="${b:-echo Open this page on your own computer and enter the code:}"
+  sign_in "GitHub CLI" "sign in to GitHub now?" env GH_BROWSER="$b" GLAMOUR_STYLE="${GLAMOUR_STYLE:-dark}" gh auth login -h github.com || true
+  if gh auth status >/dev/null 2>&1; then did "GitHub CLI: signed in"; else SIGNIN+=("Sign in to GitHub: gh auth login"); fi
+fi
+CLAUDE_IN=0
+if [ "$INSTALL_CLAUDE" = 1 ] && has claude; then
+  claude_in() { timeout_cmd 30 claude auth status >/dev/null 2>&1; }
+  if claude_in; then CLAUDE_IN=1
+  else
+    sign_in "Claude Code" "sign in with your Claude account now?" claude auth login || true
+    if claude_in; then CLAUDE_IN=1; did "Claude Code: signed in"; else SIGNIN+=("Sign in to Claude Code: claude auth login"); fi
+  fi
+fi
+if [ "$INSTALL_CODEX" = 1 ] && [ -x "$LOCAL_BIN/codex" ]; then
+  codex_in() { timeout_cmd 30 "$LOCAL_BIN/codex" login status >/dev/null 2>&1; }
+  if ! codex_in; then
+    codex_login=(login); [ "$NO_DESKTOP" = 1 ] && codex_login+=(--device-auth)
+    sign_in "Codex" "sign in with ChatGPT now?" "$LOCAL_BIN/codex" "${codex_login[@]}" || true
+    if codex_in; then did "Codex: signed in"; else SIGNIN+=("Sign in to Codex: codex ${codex_login[*]}"); fi
+  fi
+fi
+if [ "$INSTALL_PI" = 1 ] && [ -x "$LOCAL_BIN/pi" ]; then
+  pi_in() { # an account or key saved by /login, or a key in the environment
+    grep -qs '"type"' "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/auth.json" || env | grep -qE '^[A-Z_]+_(API_KEY|OAUTH_TOKEN)=.'
+  }
+  if ! pi_in; then # pi has no command for it: the sign-in is /login, inside pi
+    sign_in "pi" "open it to sign in? Type /login there, and /quit when done" "$LOCAL_BIN/pi" || true
+    if pi_in; then did "pi: signed in"; else SIGNIN+=("Sign in to pi: run pi, then /login (Claude Pro / Max, ChatGPT, GitHub Copilot, ...), or set an API key such as ANTHROPIC_API_KEY"); fi
+  fi
+fi
+MCP_MUST=(); MCP_OPT=""
+if [ "$CLAUDE_IN" = 1 ]; then
+  mcp_auth() { # the MCP servers that need a sign-in, one per line
+    { cd "$HOME" && timeout_cmd 60 claude mcp list 2>/dev/null || true; } | tr -d '\r' | grep -i 'needs auth' | sed 's/: .*//' || true
+  }
+  step "Checking which Claude tools need a sign-in"
+  v="$(mcp_auth)"
+  MCP_OPT="$(printf '%s\n' "$v" | sed -n 's/^plugin:design://p' | tr '\n' ' ')"
+  while IFS= read -r l; do case "$l" in ""|plugin:design:*) ;; *) MCP_MUST+=("$l") ;; esac; done <<< "$v"
+  if [ ${#MCP_MUST[@]} -gt 0 ]; then
+    mcp_login() { # each in turn, any of them can be left out
+      local m a=(); [ "$NO_DESKTOP" = 1 ] && a=(--no-browser)
+      for m in "${MCP_MUST[@]}"; do
+        [ ${#MCP_MUST[@]} -eq 1 ] || ask_yn "$TB$m$TN: sign in?" skipped || continue
+        ( cd "$HOME" && claude mcp login ${a[@]+"${a[@]}"} "$m" ) || true
+      done
+    }
+    v="$(printf '%s, ' "${MCP_MUST[@]}")"
+    if sign_in "Claude's MCP servers" "sign in now? ${v%, }" mcp_login; then
+      step "Checking the sign-ins"
+      v="$(mcp_auth)"; left=()
+      for m in "${MCP_MUST[@]}"; do
+        if printf '%s\n' "$v" | grep -qxF -- "$m"; then left+=("$m"); else did "MCP server $m: signed in"; fi
+      done
+      MCP_MUST=(${left[@]+"${left[@]}"})
     fi
   fi
-  if gh auth status >/dev/null 2>&1; then did "GitHub CLI: signed in"; else GH_SIGNIN=1; fi
 fi
 
 # ---------- Tailscale: connect once ----------
@@ -2686,14 +2745,8 @@ if [ "$INSTALL_NVIM" = 1 ] && [ "$INSTALL_TMUX" = 1 ]; then NEXT+=("Open a new s
 elif [ "$INSTALL_NVIM" = 1 ]; then NEXT+=("Open a new shell, then run nvim (:checkhealth and :Mason show the details)")
 elif [ "$INSTALL_TMUX" = 1 ]; then NEXT+=("Open a new shell, then run tmux")
 else NEXT+=("Open a new shell (fzf: Ctrl-R, Ctrl-T, Alt-C)"); fi
-[ "$GH_SIGNIN" = 1 ] && NEXT+=("Sign in to GitHub: gh auth login")
+NEXT+=(${SIGNIN[@]+"${SIGNIN[@]}"})
 [ -n "$TSC_UP_CMD" ] && NEXT+=("Connect Tailscale: $TSC_UP_CMD")
-if [ "$INSTALL_PI" = 1 ] && [ -z "$PI_CUR" ] && [ -x "$LOCAL_BIN/pi" ]; then
-  NEXT+=("Run pi, then /login (Claude Pro / Max, ChatGPT, GitHub Copilot, ...) or set an API key such as ANTHROPIC_API_KEY")
-fi
-if [ "$INSTALL_CODEX" = 1 ] && [ -z "$CODEX_CUR" ] && [ -x "$LOCAL_BIN/codex" ]; then
-  NEXT+=("Run codex and sign in with ChatGPT (without a browser here: codex login --device-auth)")
-fi
 if [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TSC_MODE" = user ] && [ -x "$TSC_DATA/bin/tailscaled" ]; then
   NEXT+=("Tailscale runs in userspace mode (no sudo): reach the tailnet with tsproxy, e.g. tsproxy ssh HOST, tsproxy curl http://HOST")
 fi
@@ -2717,19 +2770,12 @@ esac
 [ "${DOCKER_RELOGIN:-0}" = 1 ] && NEXT+=("Docker: log out and back in (or run: newgrp docker), then docker runs without sudo")
 [ "${DOCKER_NO_SERVICE:-0}" = 1 ] && NEXT+=("Docker: no systemd here, so the daemon was not started (run: sudo dockerd &)")
 [ "${docker_ok:-0}" = 1 ] && [ "$PM" = brew ] && NEXT+=("Docker: open Docker Desktop once (Applications) to finish its setup")
-if [ "$INSTALL_CLAUDE" = 1 ] && has claude; then
-  [ "$NEED_CLAUDE" = 1 ] && [ -z "$CLAUDE_CUR" ] && { if [ "$INSTALL_TMUX" = 1 ]; then NEXT+=("Run claude (or tmux prefix + A) and log in"); else NEXT+=("Run claude and log in"); fi; }
-  step "Checking which Claude tools need a sign-in"
-  v="$(cd "$HOME" && timeout_cmd 60 claude mcp list 2>/dev/null || true)"
-  v="$(printf '%s\n' "$v" | grep -i 'auth' | sed 's/: .*//' | tr -d '\r' || true)"
-  must="$(printf '%s\n' "$v" | grep -v '^plugin:design:' | grep -v '^$' | tr '\n' ' ' || true)"
-  opt="$(printf '%s\n' "$v" | sed -n 's/^plugin:design://p' | tr '\n' ' ' || true)"
-  if [ -n "$must" ]; then
-    NEXT+=("In claude, run /mcp and sign in to: $must")
-    case "$must" in *claude.ai*) NEXT+=("  (claude.ai ... entries are connectors from your claude.ai account: reconnect or remove them there)") ;; esac
-  fi
-  if [ -n "$opt" ]; then NEXT+=("Optional, only if you use them with the design plugin: $opt (or /mcp, pick one, Disable)"); fi
+if [ ${#MCP_MUST[@]} -gt 0 ]; then
+  v="$(printf '%s, ' "${MCP_MUST[@]}")"
+  NEXT+=("Sign in to Claude's MCP servers: claude mcp login NAME, or /mcp in claude: ${v%, }")
+  case "$v" in *claude.ai*) NEXT+=("  (claude.ai ... entries are connectors from your claude.ai account: remove the ones you do not use there)") ;; esac
 fi
+[ -n "$MCP_OPT" ] && NEXT+=("Optional, only if you use them with the design plugin: ${MCP_OPT% } (/mcp in claude, pick one, sign in or Disable)")
 step_end
 
 # ---------- Summary ----------
