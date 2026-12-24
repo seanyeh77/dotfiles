@@ -45,11 +45,12 @@ check "settings: no co-author attribution" "$attr"; check "settings: phone notif
 t="$(mktemp -d)"
 git -C "$t" init -q && git -C "$t" -c user.name=ci -c user.email=ci@example.com commit -q --allow-empty \
   -m "test" -m "Co-Authored-By: Claude <noreply@anthropic.com>
+Co-authored-by: Codex <noreply@openai.com>
 Co-authored-by: Alice <alice@example.com>
 Claude-Session: https://claude.ai/code/x"
 msg="$(git -C "$t" log -1 --format=%B)"
-case "$msg" in *Claude*) r=1 ;; *Alice*) r=0 ;; *) r=1 ;; esac
-check "git hook removes Claude co-author lines" $r
+case "$msg" in *Claude*|*Codex*) r=1 ;; *Alice*) r=0 ;; *) r=1 ;; esac
+check "git hook removes Claude and Codex co-author lines" $r
 rm -rf "$t"
 echo "========== claude: $failed failed =========="
 [ -n "${GITHUB_ACTIONS:-}" ] && echo "::notice title=claude plugins::$(claude --version 2>/dev/null) | $(printf '%s\n' "$list" | grep -o '[a-z0-9-]*@[a-z-]*' | sort -u | tr '\n' ' ')"

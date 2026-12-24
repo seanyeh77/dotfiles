@@ -612,7 +612,7 @@ ANSWERS="$STATE_DIR/answers"
 SAVED_ANSWERS=0
 if [ "${DOTFILES_ASK:-0}" != 1 ] && [ -f "$ANSWERS" ]; then
   [ -z "${CLAUDE_PLUGINS+set}" ] && grep -q '^CLAUDE_PLUGINS=' "$ANSWERS" && PLUGINS_SAVED=1
-  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY INSTALL_NVIM INSTALL_TMUX CLAUDE_GIT_HOOK SPICETIFY_OFF INSTALL_KARABINER; do
+  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_CODEX INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY INSTALL_NVIM INSTALL_TMUX CLAUDE_GIT_HOOK SPICETIFY_OFF INSTALL_KARABINER; do
     v="$(sed -n "s/^$k=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$ANSWERS" | tail -1)"
     if [ -z "$(eval "echo \${$k+set}")" ] && grep -q "^$k=" "$ANSWERS"; then eval "$k=\"\$v\""; SAVED_ANSWERS=1; fi
   done
@@ -633,7 +633,7 @@ fi
 [ -n "$DOCKER_TODO" ] && [ "$DOCKER_BLOCKED" = 0 ] && [ -z "${INSTALL_DOCKER:-}" ] && OPEN=1
 [ -n "$TERM_OFFER" ] && [ -z "${SETUP_TERMINAL:-}" ] && OPEN=1
 [ "$FONT_OFFER" = 1 ] && [ -z "${INSTALL_FONT:-}" ] && OPEN=1
-for k in SETUP_SSH INSTALL_GH INSTALL_PI; do [ -n "${!k:-}" ] || OPEN=1; done
+for k in SETUP_SSH INSTALL_GH INSTALL_PI INSTALL_CODEX; do [ -n "${!k:-}" ] || OPEN=1; done
 [ -z "${INSTALL_TAILSCALE:-}" ] && OPEN=1
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${INSTALL_MY_SKILLS:-}" ] && OPEN=1
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${CLAUDE_GIT_HOOK:-}" ] && OPEN=1
@@ -740,7 +740,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   m_add nvim "Neovim" "LazyVim, LSP servers, parsers, lazygit, compilers (the slow part)" main "${INSTALL_NVIM:-1}"
   m_add tmux "tmux" "Oh my tmux! in Catppuccin, prefix Ctrl-a" main "${INSTALL_TMUX:-1}"
   m_add claude "Claude Code" "AI coding agent, sees the file you have open in nvim" main "${INSTALL_CLAUDE:-1}"
-  m_add claude-githook "git hook: no Claude co-author" "global commit-msg hook (core.hooksPath), every repo" sub "${CLAUDE_GIT_HOOK:-1}"
+  m_add claude-githook "git hook: no AI co-author" "Claude, Codex: global commit-msg hook (core.hooksPath), every repo" sub "${CLAUDE_GIT_HOOK:-1}"
   for e in "${CLAUDE_WORKFLOW_PLUGINS[@]}"; do
     nm="${e%%|*}"; on=0; case " $sel " in *" $nm "*) on=1 ;; esac
     m_add "plugin:$nm" "$nm" "${e##*|}" sub "$on"
@@ -751,6 +751,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
     m_add "mysk:$n" "$n" "$([ "$l" = "${l#*: }" ] || echo "${l#*: }")" sub "$on"
   done < <(my_skills_list || true)
   m_add pi "pi" "minimal coding agent (pi.dev), any model: Claude, GPT, Gemini, local" main "${INSTALL_PI:-1}"
+  m_add codex "Codex" "OpenAI's coding agent, with a ChatGPT plan or an API key (over 400 MB)" main "${INSTALL_CODEX:-1}"
   if [ "$DOCKER_BLOCKED" = 1 ]; then m_add docker "Docker" "needs sudo, which you do not have here" off 0
   elif [ "$DOCKER_TODO" = install ] && [ "$PM" = brew ]; then m_add docker "Docker" "Docker Desktop" main "${INSTALL_DOCKER:-0}"
   elif [ "$DOCKER_TODO" = install ]; then m_add docker "Docker" "Engine + Compose, and you in the docker group (sudo)" main "${INSTALL_DOCKER:-0}"
@@ -790,7 +791,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   [ "$FONT_OFFER" = 1 ] && INSTALL_FONT="$(m_value font)"
   SETUP_SSH="$(m_value ssh)"
   INSTALL_GH="$(m_value gh)"
-  INSTALL_PI="$(m_value pi)"; INSTALL_MY_SKILLS="$(m_value myskills)"
+  INSTALL_PI="$(m_value pi)"; INSTALL_CODEX="$(m_value codex)"; INSTALL_MY_SKILLS="$(m_value myskills)"
   if names="$(my_skills_names 2>/dev/null)"; then
     MY_SKILLS_OFF=""; for p in $names; do [ "$(m_value "mysk:$p")" = 1 ] || MY_SKILLS_OFF="${MY_SKILLS_OFF:+$MY_SKILLS_OFF }$p"; done
     MY_SKILLS_KNOWN="$(echo $names)"
@@ -806,16 +807,16 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   sv_t=""; [ -n "$TERM_OFFER" ] && sv_t="${SETUP_TERMINAL:-1}"
   sv_f=""; [ "$FONT_OFFER" = 1 ] && sv_f="${INSTALL_FONT:-1}"
   mkdir -p "$STATE_DIR"
-  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\nINSTALL_NVIM=%s\nINSTALL_TMUX=%s\nCLAUDE_GIT_HOOK=%s\nSPICETIFY_OFF="%s"\nINSTALL_KARABINER=%s\n' \
+  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_CODEX=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\nINSTALL_NVIM=%s\nINSTALL_TMUX=%s\nCLAUDE_GIT_HOOK=%s\nSPICETIFY_OFF="%s"\nINSTALL_KARABINER=%s\n' \
     "$INSTALL_CLAUDE" "$CLAUDE_PLUGINS" "$ALL_PLUGINS" "$sv_d" "$sv_t" "$sv_f" \
-    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" "$sv_s" "$INSTALL_NVIM" "$INSTALL_TMUX" "$CLAUDE_GIT_HOOK" "${SPICETIFY_OFF:-}" "$sv_k" > "$ANSWERS"
+    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_CODEX" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" "$sv_s" "$INSTALL_NVIM" "$INSTALL_TMUX" "$CLAUDE_GIT_HOOK" "${SPICETIFY_OFF:-}" "$sv_k" > "$ANSWERS"
 fi
 KARA_OFF=0; [ "${INSTALL_KARABINER:-}" = 0 ] && KARA_OFF=1 # turned off by choice (not just never asked): the rule goes
 : "${INSTALL_CLAUDE:=0}" "${INSTALL_DOCKER:=0}" "${SETUP_TERMINAL:=1}" "${INSTALL_FONT:=1}" "${SETUP_SSH:=1}" \
-  "${INSTALL_GH:=1}" "${INSTALL_PI:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}" "${INSTALL_SPICETIFY:=0}" \
+  "${INSTALL_GH:=1}" "${INSTALL_PI:=0}" "${INSTALL_CODEX:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}" "${INSTALL_SPICETIFY:=0}" \
   "${INSTALL_NVIM:=1}" "${INSTALL_TMUX:=1}" "${CLAUDE_GIT_HOOK:=1}" "${INSTALL_KARABINER:=0}"
-WANT_NODE=0 # for the LSP servers, pi, and the edits of Claude's settings (node -e)
-{ [ "$INSTALL_NVIM" = 1 ] || [ "$INSTALL_PI" = 1 ] || [ "$INSTALL_CLAUDE" = 1 ]; } && WANT_NODE=1
+WANT_NODE=0 # for the LSP servers, pi, Codex, and the edits of Claude's settings (node -e)
+{ [ "$INSTALL_NVIM" = 1 ] || [ "$INSTALL_PI" = 1 ] || [ "$INSTALL_CODEX" = 1 ] || [ "$INSTALL_CLAUDE" = 1 ]; } && WANT_NODE=1
 DF_WHERE="~/.config/dotfiles" # where the config files go, for the plan and the summary
 [ "$INSTALL_TMUX" = 1 ] && DF_WHERE="~/.tmux.conf.local, $DF_WHERE"
 [ "$INSTALL_NVIM" = 1 ] && DF_WHERE="~/.config/nvim, $DF_WHERE"
@@ -900,6 +901,7 @@ if [ "$USE_ITERM" = 1 ] || [ "$USE_GHOSTTY" = 1 ]; then CH="$CH $S_DOT terminal 
 [ "$INSTALL_MY_SKILLS" = 1 ] && CH="$CH $S_DOT my skills"
 [ "$INSTALL_GH" = 1 ] && CH="$CH $S_DOT gh"
 [ "$INSTALL_PI" = 1 ] && CH="$CH $S_DOT pi"
+[ "$INSTALL_CODEX" = 1 ] && CH="$CH $S_DOT Codex"
 [ "$INSTALL_SPICETIFY" = 1 ] && CH="$CH $S_DOT Spicetify"
 [ "$INSTALL_KARABINER" = 1 ] && CH="$CH $S_DOT Karabiner"
 if [ "$INSTALL_TAILSCALE" = 1 ]; then
@@ -1164,6 +1166,10 @@ lk_pi() { # latest version of pi on npm
   fetch_quiet "https://registry.npmjs.org/@mariozechner%2Fpi-coding-agent/latest" | grep -o '"version": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
 }
 [ "$INSTALL_PI" = 1 ] && lookup pi "pi" lk_pi
+lk_codex() { # latest version of Codex on npm
+  fetch_quiet "https://registry.npmjs.org/@openai%2Fcodex/latest" | grep -o '"version": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
+}
+[ "$INSTALL_CODEX" = 1 ] && lookup codex "Codex" lk_codex
 # Spicy Lyrics' own build is a one-line loader that imports the latest release from its CDN, so it updates
 # itself; only the loader is kept here (a copy from Marketplace as well would load it twice)
 SPICY_URL=https://raw.githubusercontent.com/Spikerko/spicy-lyrics/main/builds/spicy-lyrics.mjs
@@ -1272,6 +1278,13 @@ if [ "$INSTALL_PI" = 1 ]; then
   PI_CUR="$(pi_version)"
   PI_LATEST="$(lookup_result pi)"
   outdated "$PI_CUR" "$PI_LATEST" && NEED_PI=1
+fi
+CODEX_DIR="$LOCAL_OPT/codex"; NEED_CODEX=0; CODEX_CUR=""; CODEX_LATEST=""
+codex_version() { "$CODEX_DIR/node_modules/.bin/codex" --version 2>/dev/null | grep -o '[0-9][0-9]*\.[0-9][0-9]*\.[0-9][^ ]*' | head -n 1 || true; }
+if [ "$INSTALL_CODEX" = 1 ]; then
+  CODEX_CUR="$(codex_version)"
+  CODEX_LATEST="$(lookup_result codex)"
+  outdated "$CODEX_CUR" "$CODEX_LATEST" && NEED_CODEX=1
 fi
 NEED_CLAUDE=0; CLAUDE_CUR=""; CLAUDE_LATEST=""; MISS_PLUGINS=""; NEED_MY_SKILLS=0
 INSTALLED_PLUGINS=""
@@ -1459,6 +1472,7 @@ fi
 [ "$NEED_SPICY" = 1 ]    && user_plan "Spicy Lyrics" "new, ~/.config/spicetify/Extensions: karaoke lyrics, also in a floating window (it updates itself)"
 [ "$NEED_SPICE_APPLY" = 1 ] && user_plan "Spotify" "themed with Spicetify: $SPICE_ON"
 [ "$NEED_PI" = 1 ]       && user_plan "pi" "$(change "$PI_CUR" "$PI_LATEST" "~/.local/opt/pi")"
+[ "$NEED_CODEX" = 1 ]    && user_plan "Codex" "$(change "$CODEX_CUR" "$CODEX_LATEST" "~/.local/opt/codex")"
 [ "$NEED_CLAUDE" = 1 ]   && user_plan "Claude Code" "$(change "$CLAUDE_CUR" "$CLAUDE_LATEST" "~/.local/bin")"
 if [ -n "$MISS_PLUGINS" ]; then
   n=0; for p in $MISS_PLUGINS; do n=$((n + 1)); done
@@ -1493,9 +1507,9 @@ if [ "$INSTALL_CLAUDE" = 1 ]; then
     fi
   elif [ -z "$v" ]; then
     NEED_GIT_HOOK=1
-    user_plan "git commit-msg hook" "remove Claude co-author lines from every commit (git config --global core.hooksPath)"
+    user_plan "git commit-msg hook" "remove Claude and Codex co-author lines from every commit (git config --global core.hooksPath)"
   elif [ "$v" != "$GIT_HOOKS" ]; then
-    warn "git core.hooksPath is already set to $v; not adding the hook that removes Claude co-author lines"
+    warn "git core.hooksPath is already set to $v; not adding the hook that removes Claude and Codex co-author lines"
   fi
 fi
 NEED_GHOSTTY=0
@@ -2086,6 +2100,21 @@ job_pi() { # pi: npm package in ~/.local/opt/pi (needs Node.js 20.6+), no global
     failed "pi ($v, npm install @mariozechner/pi-coding-agent)"
   fi
 }
+job_codex() { # Codex: npm package in ~/.local/opt/codex (the program for this machine is an optional dependency of it)
+  local v="${CODEX_LATEST:-latest}" got
+  step "Installing Codex $v in ~/.local/opt/codex"
+  if ! has npm; then failed "Codex (needs Node.js)"; return 0; fi
+  # its own npm cache, removed afterwards: in ~/.npm every version would leave its download of over 150 MB
+  npm install --silent --no-fund --no-audit --cache "$CODEX_DIR/.cache" --prefix "$CODEX_DIR" "@openai/codex@$v" >/dev/null || true
+  rm -rf "$CODEX_DIR/.cache"
+  got="$(codex_version)" # npm says nothing when the optional dependency is missing: ask the program
+  if [ -n "$got" ] && { [ "$v" = latest ] || [ "$got" = "$v" ]; }; then
+    ln -sf "$CODEX_DIR/node_modules/.bin/codex" "$LOCAL_BIN/codex"
+    if [ -n "$CODEX_CUR" ]; then did "Codex $got (was $CODEX_CUR)"; else did "Codex $got"; fi
+  else
+    failed "Codex ($v, npm install @openai/codex)"
+  fi
+}
 job_tailscale() { # userspace mode: Tailscale's static build (tailscale, tailscaled) in ~/.local/share/tailscale/bin
   local v="$TSC_U_LATEST" d="$TMP/tailscale-dl" n
   [ -n "$v" ] || v="$(lk_tailscale || true)"
@@ -2564,6 +2593,7 @@ job mason "LSP servers and formatters" job_mason
 job parsers "Treesitter parsers" job_parsers
 fi # Neovim
 [ "$NEED_PI" = 1 ] && job pi "pi" job_pi # after Node.js (installed in the first round)
+[ "$NEED_CODEX" = 1 ] && job codex "Codex" job_codex
 [ "$INSTALL_CLAUDE" = 1 ] && job claude_plugins "Claude Code plugins" job_claude_plugins
 [ "$RM_CCK" = 1 ] && job cck "cck" job_cck_remove
 jobs_wait
@@ -2660,6 +2690,9 @@ else NEXT+=("Open a new shell (fzf: Ctrl-R, Ctrl-T, Alt-C)"); fi
 [ -n "$TSC_UP_CMD" ] && NEXT+=("Connect Tailscale: $TSC_UP_CMD")
 if [ "$INSTALL_PI" = 1 ] && [ -z "$PI_CUR" ] && [ -x "$LOCAL_BIN/pi" ]; then
   NEXT+=("Run pi, then /login (Claude Pro / Max, ChatGPT, GitHub Copilot, ...) or set an API key such as ANTHROPIC_API_KEY")
+fi
+if [ "$INSTALL_CODEX" = 1 ] && [ -z "$CODEX_CUR" ] && [ -x "$LOCAL_BIN/codex" ]; then
+  NEXT+=("Run codex and sign in with ChatGPT (without a browser here: codex login --device-auth)")
 fi
 if [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TSC_MODE" = user ] && [ -x "$TSC_DATA/bin/tailscaled" ]; then
   NEXT+=("Tailscale runs in userspace mode (no sudo): reach the tailnet with tsproxy, e.g. tsproxy ssh HOST, tsproxy curl http://HOST")

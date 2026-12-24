@@ -2,7 +2,7 @@
 name="$(basename "$0")"
 if [ "$name" = commit-msg ] && [ -f "${1:-}" ]; then
   tmp="$1.dotfiles.$$"
-  grep -v -i -E '^(Co-Authored-By:[[:space:]]*Claude|Claude-Session:)' "$1" > "$tmp"
+  grep -v -i -E '^(Co-Authored-By:[[:space:]]*(Claude|Codex)|Claude-Session:)' "$1" > "$tmp"
   cat "$tmp" > "$1"
   rm -f "$tmp"
 fi

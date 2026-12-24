@@ -2,7 +2,7 @@
 
 [![test](https://github.com/seanyeh77/dotfiles/actions/workflows/test.yml/badge.svg)](https://github.com/seanyeh77/dotfiles/actions/workflows/test.yml)
 
-Neovim ([LazyVim](https://www.lazyvim.org)) and tmux ([Oh my tmux!](https://github.com/gpakosz/.tmux)) in Catppuccin, iTerm2 / Ghostty setup, and optional [Claude Code](https://code.claude.com/docs/en/overview), pi, Docker, Tailscale, [Spicetify](https://spicetify.app) and, on macOS, [Karabiner-Elements](https://karabiner-elements.pqrs.org).
+Neovim ([LazyVim](https://www.lazyvim.org)) and tmux ([Oh my tmux!](https://github.com/gpakosz/.tmux)) in Catppuccin, iTerm2 / Ghostty setup, and optional [Claude Code](https://code.claude.com/docs/en/overview), pi, [Codex](https://developers.openai.com/codex/cli), Docker, Tailscale, [Spicetify](https://spicetify.app) and, on macOS, [Karabiner-Elements](https://karabiner-elements.pqrs.org).
 
 ## Install
 
@@ -19,7 +19,7 @@ Run it again to update. Without a terminal it prints plain lines. Nothing of the
 
 - **Neovim** and **tmux** (on by default, the first two items): turn them off where you only need a shell, as on a server you visit now and then; Neovim is the slow part (compilers, LazyVim, LSP servers, parsers, lazygit, clangd, ImageMagick). Turned off, what is installed stays as it is and is no longer updated. Always installed: git, ripgrep, fd, fzf, uv and Python, and the shell setup below.
 - **System** (sudo): only missing OS packages (git, ripgrep, and with Neovim or tmux their compilers, clangd and tmux, ...), never upgraded; on Arch `pacman -Syu` first. Skipped without sudo.
-- **Only you** (`~`): Neovim, Node.js LTS (with Neovim, Claude Code or pi), tree-sitter, [uv](https://docs.astral.sh/uv/), Python, lazygit, [gh](https://cli.github.com) (sign in offered at the end), [fzf](https://github.com/junegunn/fzf), nvim plugins, LSP servers, Claude Code and pi, kept at the latest release.
+- **Only you** (`~`): Neovim, Node.js LTS (with Neovim, Claude Code, pi or Codex), tree-sitter, [uv](https://docs.astral.sh/uv/), Python, lazygit, [gh](https://cli.github.com) (sign in offered at the end), [fzf](https://github.com/junegunn/fzf), nvim plugins, LSP servers, Claude Code, pi and Codex, kept at the latest release.
 - **Docker** (off by default, needs sudo): Docker Desktop on macOS, Engine + Compose on Linux, and you in the `docker` group.
 - **OS**: macOS, Debian, Ubuntu, Fedora, RHEL, Arch, openSUSE and WSL, on amd64 or arm64. Old glibc gets Neovim from `neovim/neovim-releases` and a tree-sitter CLI built with Rust.
 
@@ -55,14 +55,15 @@ macOS only, off by default. Installs [Karabiner-Elements](https://karabiner-elem
 - **Font**: JetBrainsMono Nerd Font on macOS and Linux desktops; servers need none.
 - **Over SSH**: copying in nvim and tmux reaches your clipboard (OSC 52).
 
-## Claude Code and pi
+## Claude Code, pi and Codex
 
 - Plugins (all on by default): commit-commands, code-review, feature-dev, security-guidance, code-simplifier, claude-md-management, superpowers, context7, frontend-design, playwright, design, modern-web-guidance, vercel-react-best-practices, and language-server plugins. New ones are offered on the next run.
 - **My Claude skills** (on by default, its own item; skipped without Claude Code): every plugin of [seanyeh77/agent-skills](https://github.com/seanyeh77/agent-skills) (its `all` plugin), with auto-update on in `~/.claude/settings.json`; later plugins arrive with the updates. The checklist lists its plugins under it, with their skills, to leave some out: then the `all` plugin is turned off and each plugin on or off by itself, and a plugin added later is offered on the next run (with all of them on, later plugins arrive with the updates). Each run lists what it holds (what each one does is in that repository's README). On Linux with a systemd user manager it also installs [cck](https://github.com/xian208/cck) (`uv tool install`, `uv tool upgrade` on later runs) and runs `cck trigger install --plugins-from seanyeh77-skills`: after an update of these plugins, idle Claude Code sessions that still run the old copy restart and resume their conversation. Elsewhere this part is skipped. Turning the item off runs `cck trigger remove` and `uv tool uninstall cck`; the plugins stay.
 - Phone pushes come from the Claude app, in sessions with Remote Control on: Claude Code pushes when it needs you, and the `phone-notifications` plugin of My Claude skills tells Claude to push when the work is really done. The ntfy hooks of older installs are removed.
-- Claude is never added as a co-author: Claude Code is set not to, and a global git `commit-msg` hook removes such lines (not in repos with their own `core.hooksPath`). The hook is a sub-item of Claude Code: turned off, the installer unsets `core.hooksPath` if it is its own, and leaves one you set alone.
+- Claude and Codex are never added as co-authors: Claude Code is set not to, and a global git `commit-msg` hook removes such lines of both (not in repos with their own `core.hooksPath`). The hook is a sub-item of Claude Code: turned off, the installer unsets `core.hooksPath` if it is its own, and leaves one you set alone.
 - At the end the installer lists the MCP servers that need a sign-in (`/mcp` in Claude).
 - **pi** ([pi.dev](https://pi.dev), on by default): a minimal coding agent for many models, in `~/.local/opt/pi` (Node.js 20.6+). Run `pi`, then `/login`, or set an API key such as `ANTHROPIC_API_KEY`.
+- **Codex** ([OpenAI's coding agent](https://developers.openai.com/codex/cli), on by default): its npm package in `~/.local/opt/codex`, over 400 MB, updated by a rerun. Run `codex` and sign in with ChatGPT, or `codex login --device-auth` on a machine without a browser. It reads `AGENTS.md`, not `CLAUDE.md`, and the Claude plugins above are not set up for it. Turned off, an installed Codex stays and is no longer updated.
 
 ## Options
 
@@ -71,7 +72,7 @@ Set them before `bash`, e.g. `curl -fsSL seanyeh77.github.io/dotfiles | DOTFILES
 | Variable | Effect |
 | --- | --- |
 | `DOTFILES_ASK=1` | Show the checklist again |
-| `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_PI`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `INSTALL_GH`, `INSTALL_TAILSCALE`, `TAILSCALE_SSH`, `INSTALL_MY_SKILLS`, `INSTALL_SPICETIFY`, `INSTALL_KARABINER` (macOS), `INSTALL_NVIM`, `INSTALL_TMUX`, `CLAUDE_GIT_HOOK` | Preset the choices (`1` or `0`) |
+| `INSTALL_CLAUDE`, `CLAUDE_PLUGINS="a b"`, `INSTALL_PI`, `INSTALL_CODEX`, `INSTALL_DOCKER`, `SETUP_TERMINAL`, `INSTALL_FONT`, `SETUP_SSH`, `INSTALL_GH`, `INSTALL_TAILSCALE`, `TAILSCALE_SSH`, `INSTALL_MY_SKILLS`, `INSTALL_SPICETIFY`, `INSTALL_KARABINER` (macOS), `INSTALL_NVIM`, `INSTALL_TMUX`, `CLAUDE_GIT_HOOK` | Preset the choices (`1` or `0`) |
 | `MY_SKILLS_OFF="a b"` | Plugins of My Claude skills to leave off |
 | `SPICETIFY_OFF="a b"` | Spicetify add-ons to leave off: `marketplace`, `lyrics-plus`, `spicy-lyrics.mjs`, `keyboardShortcut.js`, `fullAppDisplay.js`, `shuffle+.js`, `trashbin.js` |
 | `TAILSCALE_LOGIN_SERVER=URL`, `TAILSCALE_AUTHKEY=KEY`, `TAILSCALE_HOSTNAME=NAME` | Headscale server; connect with a pre-auth key; the name on the tailnet (also renames a connected machine) |
