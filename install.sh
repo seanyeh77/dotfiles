@@ -1496,7 +1496,7 @@ if [ "$INSTALL_CLAUDE" = 1 ]; then
   [ "$NEED_CLAUDE_PUSH" = 1 ] && user_plan "Claude settings" "phone notifications on: when Claude is done and when it needs you (with Remote Control)"
 fi
 # ntfy pushes were dropped: the Claude app pushes instead (needs Remote Control), and the
-# phone-notifications plugin of My Claude skills tells Claude when. Hooks an older install added go.
+# notify-when-needed plugin of My Claude skills tells Claude when. Hooks an older install added go.
 NTFY_HOOK="$STATE_DIR/claude-ntfy.js"; NEED_NTFY_HOOK=0
 if [ "$INSTALL_CLAUDE" = 1 ] && grep -qs 'claude-ntfy.js' "$CLAUDE_SETTINGS"; then
   NEED_NTFY_HOOK=1
