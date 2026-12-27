@@ -41,10 +41,11 @@ else
   S_OK="ok"; S_BAD="xx"; S_WARN="!"; S_NEW="+"; S_UP="^"; S_TO="->"; S_DOT="-"; S_ON="[x]"; S_OFF="[ ]"; S_ELL="..."; S_BAR="|"; S_FOLD="+"; S_OPEN="-"
   SPIN_FRAMES=("|" "/" "-" "\\")
 fi
-COLS=80
-term_cols() {
-  local c=""; [ "$HAS_TTY" = 0 ] || c="$(stty size </dev/tty 2>/dev/null | awk '{print $2}' || true)"
+COLS=80; ROWS=24
+term_cols() { # -> COLS, ROWS
+  local r="" c=""; [ "$HAS_TTY" = 0 ] || read -r r c <<< "$(stty size </dev/tty 2>/dev/null || true)"
   case "$c" in ''|*[!0-9]*) ;; *) [ "$c" -gt 20 ] && COLS="$c" ;; esac
+  case "$r" in ''|*[!0-9]*) ;; *) [ "$r" -gt 3 ] && ROWS="$r" ;; esac
   return 0
 }
 term_cols
@@ -188,10 +189,22 @@ job() { # job NAME LABEL FUNCTION
   [ "${SERIAL:-0}" = 1 ] && jobs_wait
   return 0
 }
-jobs_draw() { # one line per job: its result once it is done (its .rc file exists), else a spinner
-  local i jd lab rc m el
+jobs_draw() { # jobs_draw [all], over the last draw. One line per job: its result once it is done (its .rc file
+  # exists), else a spinner. When they do not fit in the window: the running ones first, and how many are left out
+  local i jd lab rc m el n=${#J_NAMES[@]} room show=" "
   [ $((J_TICK % 5)) = 0 ] && term_cols
+  room=$n; if [ "${1:-}" != all ] && [ "$n" -ge "$ROWS" ]; then room=$((ROWS - 2)); fi
+  for m in running ended; do
+    for i in "${!J_NAMES[@]}"; do
+      if [ -f "$TMP/job.${J_NAMES[$i]}.rc" ]; then rc=ended; else rc=running; fi
+      if [ "$rc" = "$m" ] && [ "$room" -gt 0 ]; then case "$show" in *" $i "*) ;; *) show="$show$i "; room=$((room - 1)) ;; esac; fi
+    done
+  done
+  [ "$J_DRAWN" = 0 ] || printf '%s[%dA' "$ESC" "$J_DRAWN" >&3
+  J_DRAWN=0
   for i in "${!J_NAMES[@]}"; do
+    case "$show" in *" $i "*) ;; *) continue ;; esac
+    J_DRAWN=$((J_DRAWN + 1))
     jd="$TMP/job.${J_NAMES[$i]}"; lab="$(cat "$jd.label" 2>/dev/null || true)"
     if [ -f "$jd.rc" ]; then
       lab="$(cat "$jd.name")" # done: the job's own name, not its last step
@@ -202,13 +215,38 @@ jobs_draw() { # one line per job: its result once it is done (its .rc file exist
       { spin_line "${SPIN_FRAMES[$((J_TICK % ${#SPIN_FRAMES[@]}))]}" "$lab" "$((SECONDS - J_T0[i]))" "$(last_line "$jd.log")"; echo; } >&3
     fi
   done
+  if [ "$J_DRAWN" -lt "$n" ]; then
+    printf '\r%s[K  %s%s %s more%s\n' "$ESC" "$TD" "$S_ELL" "$((n - J_DRAWN))" "$TN" >&3; J_DRAWN=$((J_DRAWN + 1))
+  fi
+  printf '%s[J' "$ESC" >&3
+}
+job_log() { # job_log JD: its output, for the main log
+  printf '==> %s\n' "$(cat "$1.name")"; tr -d '\r' < "$1.log"
+}
+jobs_stop() { # the script ends early: end the jobs and all they started, parents first, and keep their logs
+  local i jd pids="" list
+  [ ${#J_NAMES[@]} -gt 0 ] || return 0
+  for i in "${!J_NAMES[@]}"; do [ -f "$TMP/job.${J_NAMES[$i]}.rc" ] || pids="$pids ${J_PIDS[$i]:-}"; done
+  list="$(ps -A -o pid= -o ppid= 2>/dev/null || sed 's/^\([0-9]*\) (.*) [A-Za-z] \([0-9]*\) .*/\1 \2/' /proc/[0-9]*/stat 2>/dev/null || true)"
+  pids="$(printf '%s\n' "$list" | awk -v top="$pids" '
+    { sub_of[$2] = sub_of[$2] " " $1 }
+    END { n = split(top, q, " "); for (i = 1; i <= n; i++) { print q[i]; k = split(sub_of[q[i]], c, " "); for (j = 1; j <= k; j++) q[++n] = c[j] } }')"
+  # shellcheck disable=SC2086 # one word per process
+  [ -z "$pids" ] || kill $pids 2>/dev/null || true
+  for i in "${!J_NAMES[@]}"; do
+    jd="$TMP/job.${J_NAMES[$i]}"
+    if [ "$UI" = 1 ]; then job_log "$jd" >> "$INSTALL_LOG"; else job_log "$jd"; fi
+  done
+  J_NAMES=()
 }
 jobs_wait() {
   local i jd n=${#J_NAMES[@]} left kind msg
   [ "$n" -gt 0 ] || return 0
   step_end
-  J_TICK=0
+  J_TICK=0; J_DRAWN=0
   if [ "$UI" = 1 ]; then
+    # Ctrl-Z off and typed keys not shown; not in the background, where stty would stop the script
+    case "$(ps -o stat= -p $$ 2>/dev/null || true)" in *+*) tty_keys ;; esac
     printf '%s[?25l' "$ESC" >&3
     jobs_draw
   else
@@ -222,15 +260,19 @@ jobs_wait() {
         [ -f "$jd.time" ] || echo "$((SECONDS - J_T0[i]))" > "$jd.time"
       else left=$((left + 1)); fi
     done
-    if [ "$UI" = 1 ]; then printf '%s[%dA' "$ESC" "$n" >&3; jobs_draw; fi
-    [ "$left" -gt 0 ] || break
+    if [ "$left" = 0 ]; then [ "$UI" = 0 ] || jobs_draw all; break; fi
+    [ "$UI" = 0 ] || jobs_draw
     J_TICK=$((J_TICK + 1)); sleep 0.2 2>/dev/null || sleep 1
   done
   wait "${J_PIDS[@]}" 2>/dev/null || true
+  if [ -n "$TTY_WAS" ]; then # keys typed meanwhile must not answer the next question
+    stty min 0 time 0 </dev/tty 2>/dev/null && cat </dev/tty >/dev/null 2>&1 || true
+    tty_back
+  fi
   [ "$UI" = 1 ] && printf '%s[?25h' "$ESC" >&3
   for i in "${!J_NAMES[@]}"; do
     jd="$TMP/job.${J_NAMES[$i]}"
-    if [ "$UI" = 1 ]; then { printf '==> %s\n' "$(cat "$jd.name")"; tr -d '\r' < "$jd.log"; } >> "$INSTALL_LOG"
+    if [ "$UI" = 1 ]; then job_log "$jd" >> "$INSTALL_LOG"
     else printf '==> %s: done (%ss)\n' "$(cat "$jd.name")" "$(cat "$jd.time")"; tr -d '\r' < "$jd.log"; fi
     while IFS="$(printf '\t')" read -r kind msg; do
       case "$kind" in
@@ -247,7 +289,7 @@ jobs_wait() {
   hash -r
   return 0
 }
-TTY_WAS="" # the terminal's settings while a menu or a question has changed them
+TTY_WAS="" # the terminal's settings while a menu, a question or the jobs have changed them
 tty_keys() { # one key at a time, without echo; Ctrl-Z is off, as the shell would get the terminal back like this
   # -icanon: Ghostty takes line input without echo for a password and shows its lock at the cursor
   TTY_WAS="$(stty -g </dev/tty 2>/dev/null || true)"
@@ -255,7 +297,7 @@ tty_keys() { # one key at a time, without echo; Ctrl-Z is off, as the shell woul
   stty dsusp undef </dev/tty 2>/dev/null || true # Ctrl-Y, only macOS has it
 }
 tty_back() { [ -z "$TTY_WAS" ] || stty "$TTY_WAS" </dev/tty 2>/dev/null || true; TTY_WAS=""; }
-trap 'spin_stop; [ "$UI" = 1 ] && printf "%s[?25h" "$ESC" >&3 || true; tty_back' EXIT
+trap 'spin_stop || true; [ "$UI" = 1 ] && printf "%s[?25h" "$ESC" >&3 || true; tty_back' EXIT
 trap 'exit 130' INT TERM QUIT HUP
 LOCAL_BIN="$HOME/.local/bin"
 LOCAL_OPT="$HOME/.local/opt"
@@ -1115,7 +1157,7 @@ stopped() {
       "$D" "$INSTALL_LOG" "$N" >&4
   } 2>/dev/null || true
 }
-trap 'rc=$?; spin_stop; [ "$UI" = 1 ] && printf "%s[?25h" "$ESC" >&3 || true; tty_back; stopped "$rc"; rm -rf "$TMP"' EXIT
+trap 'rc=$?; jobs_stop || true; spin_stop || true; [ "$UI" = 1 ] && printf "%s[?25h" "$ESC" >&3 || true; tty_back; stopped "$rc"; rm -rf "$TMP"' EXIT
 SPACE_HOME="$(free_mb "$HOME")"; SPACE_TMP="$(free_mb "$TMP")"
 if [ -n "$SPACE_HOME" ] && [ "$SPACE_HOME" -lt 500 ]; then
   die "only $SPACE_HOME MB free in ~ ($HOME); free at least 2 GB (df -h ~; du -sh ~/.cache ~/.local/share/* | sort -h), then run this again"
