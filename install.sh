@@ -247,8 +247,15 @@ jobs_wait() {
   hash -r
   return 0
 }
-trap 'spin_stop; [ "$UI" = 1 ] && printf "%s[?25h" "$ESC" >&3; stty echo 2>/dev/null </dev/tty || true' EXIT
-trap 'exit 130' INT TERM
+TTY_WAS="" # the terminal's settings while a menu or a question has changed them
+tty_keys() { # one key at a time, without echo; Ctrl-Z is off, as the shell would get the terminal back like this
+  TTY_WAS="$(stty -g </dev/tty 2>/dev/null || true)"
+  stty -echo susp undef </dev/tty 2>/dev/null || true
+  stty dsusp undef </dev/tty 2>/dev/null || true # Ctrl-Y, only macOS has it
+}
+tty_back() { [ -z "$TTY_WAS" ] || stty "$TTY_WAS" </dev/tty 2>/dev/null || true; TTY_WAS=""; }
+trap 'spin_stop; [ "$UI" = 1 ] && printf "%s[?25h" "$ESC" >&3 || true; tty_back' EXIT
+trap 'exit 130' INT TERM QUIT HUP
 LOCAL_BIN="$HOME/.local/bin"
 LOCAL_OPT="$HOME/.local/opt"
 mkdir -p "$LOCAL_BIN" "$LOCAL_OPT"
@@ -705,7 +712,7 @@ m_pick() { [ "${M_KIND[$1]}" != off ] && m_shown "$1"; } # m_pick I: can the cur
 m_run() {
   local cur=0 n=${#M_ID[@]} i j
   while ! m_pick "$cur" && [ "$cur" -lt $((n - 1)) ]; do cur=$((cur + 1)); done
-  printf '%s[?25l' "$ESC" >/dev/tty; stty -echo </dev/tty 2>/dev/null || true
+  printf '%s[?25l' "$ESC" >/dev/tty; tty_keys
   m_draw "$cur"
   while :; do
     m_key
@@ -725,12 +732,12 @@ m_run() {
       a|A) for i in "${!M_ID[@]}"; do [ "${M_KIND[$i]}" = off ] || M_ON[$i]=1; done ;;
       n|N) for i in "${!M_ID[@]}"; do [ "${M_KIND[$i]}" = off ] || M_ON[$i]=0; done ;;
       "") break ;;
-      q|Q) printf '%s[?25h' "$ESC" >/dev/tty; stty echo </dev/tty 2>/dev/null || true
+      q|Q) printf '%s[?25h' "$ESC" >/dev/tty; tty_back
            printf '\n  Nothing changed.\n' >/dev/tty; exit 0 ;;
     esac
     m_draw "$cur"
   done
-  printf '%s[%dA%s[J%s[?25h' "$ESC" "$M_DRAWN" "$ESC" "$ESC" >/dev/tty; stty echo </dev/tty 2>/dev/null || true
+  printf '%s[%dA%s[J%s[?25h' "$ESC" "$M_DRAWN" "$ESC" "$ESC" >/dev/tty; tty_back
 }
 m_value() { # m_value ID -> 1 / 0
   local i; for i in "${!M_ID[@]}"; do [ "${M_ID[$i]}" = "$1" ] && { echo "${M_ON[$i]}"; return; }; done; echo 0
@@ -830,18 +837,20 @@ fi
 if [ "$INSTALL_CLAUDE" = 1 ]; then CLAUDE_PLUGINS="${CLAUDE_PLUGINS-$ALL_PLUGINS}"; else CLAUDE_PLUGINS=""; fi
 MY_SKILLS_CHOSEN="$INSTALL_MY_SKILLS" # turned off here (not by Claude Code being off): cck is removed
 [ "$INSTALL_CLAUDE" = 1 ] || INSTALL_MY_SKILLS=0
-ask_line() { # ask_line PROMPT DEFAULT [hidden]: one line from the terminal, DEFAULT when empty
+ask_line() { # ask_line PROMPT DEFAULT: one line from the terminal, DEFAULT when empty
   local a=""
   printf '  %s %s%s%s ' "$1" "$D" "${2:+[$2]}" "$N" >/dev/tty
-  if [ "${3:-}" = hidden ]; then
-    stty -echo </dev/tty 2>/dev/null || true; IFS= read -r a </dev/tty || true
-    stty echo </dev/tty 2>/dev/null || true; printf '\n' >/dev/tty
-  else IFS= read -r a </dev/tty || true; fi
+  IFS= read -r a </dev/tty || true
   printf '%s' "${a:-$2}"
 }
-ask_yn() { # ask_yn QUESTION NO-WORD: one key on the terminal, true unless n / q / Esc
+ask_yn() { # ask_yn QUESTION NO-WORD: one key on the terminal, true for y / Enter, false for n / q / Esc
   local k=""; printf '\n  %s %s[Y/n]%s ' "$1" "$TD" "$TN" >/dev/tty
-  IFS= read -rsn1 k </dev/tty || k=n
+  tty_keys
+  while :; do
+    IFS= read -rsn1 k </dev/tty || k=n
+    case "$k" in [Yy]|""|[Nn]|[Qq]|"$ESC") break ;; esac # any other key does nothing
+  done
+  tty_back
   case "$k" in [Nn]|[Qq]|"$ESC") printf '%s\n' "$2" >/dev/tty; return 1 ;; esac
   printf 'yes\n\n' >/dev/tty
 }
@@ -1105,7 +1114,7 @@ stopped() {
       "$D" "$INSTALL_LOG" "$N" >&4
   } 2>/dev/null || true
 }
-trap 'rc=$?; spin_stop; [ "$UI" = 1 ] && printf "%s[?25h" "$ESC" >&3; stopped "$rc"; rm -rf "$TMP"' EXIT
+trap 'rc=$?; spin_stop; [ "$UI" = 1 ] && printf "%s[?25h" "$ESC" >&3 || true; tty_back; stopped "$rc"; rm -rf "$TMP"' EXIT
 SPACE_HOME="$(free_mb "$HOME")"; SPACE_TMP="$(free_mb "$TMP")"
 if [ -n "$SPACE_HOME" ] && [ "$SPACE_HOME" -lt 500 ]; then
   die "only $SPACE_HOME MB free in ~ ($HOME); free at least 2 GB (df -h ~; du -sh ~/.cache ~/.local/share/* | sort -h), then run this again"
