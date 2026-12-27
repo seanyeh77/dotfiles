@@ -471,11 +471,25 @@ elif [ "$OS" = Linux ] && [ "$(id -u)" -ne 0 ] && ! in_docker_group; then DOCKER
 fi
 DOCKER_BLOCKED=0
 if [ -n "$DOCKER_TODO" ] && [ "$SUDO_OK" = 0 ]; then DOCKER_BLOCKED=1; fi
+with_timeout() {
+  local s="$1"; shift
+  if has timeout; then timeout "$s" "$@"
+  elif has gtimeout; then gtimeout "$s" "$@"
+  elif has perl; then perl -e 'alarm shift; exec @ARGV or exit 127' "$s" "$@"
+  else "$@"; fi
+}
 TSC_CLI=""; TSC_MODE=system
+TSC_GUI=0; TSC_APP=/Applications/Tailscale.app/Contents/MacOS/Tailscale # the macOS app, which holds its own CLI
+tsc_shim() { grep -qs '^# dotfiles: the command of the Tailscale app' "$LOCAL_BIN/tailscale"; }
+[ -x "$TSC_APP" ] || ! tsc_shim || { rm -f "$LOCAL_BIN/tailscale"; hash -r; } # the app is gone
 TSC_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/tailscale"
 if grep -qs '^# dotfiles: Tailscale in userspace mode' "$LOCAL_BIN/tailscale"; then TSC_CLI="$LOCAL_BIN/tailscale"; TSC_MODE=user
-elif has tailscale; then TSC_CLI="$(command -v tailscale)"
-elif [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then TSC_CLI=/Applications/Tailscale.app/Contents/MacOS/Tailscale; fi
+elif [ -x "$TSC_APP" ]; then TSC_CLI="$TSC_APP"; TSC_GUI=1 # before a tailscale from Homebrew: two would both set routes and DNS
+elif has tailscale; then TSC_CLI="$(command -v tailscale)"; fi
+export TAILSCALE_BE_CLI=1 # the app's program must not open its window
+# with a time limit: until macOS is told to allow the app's system extension, every command of it hangs
+tsc_status() { with_timeout 10 "$TSC_CLI" status --json </dev/null 2>/dev/null || true; }
+tsc_running() { tsc_status | grep '"BackendState": *"Running"' >/dev/null; }
 # (macOS always has Homebrew here). A tailscale of your own in ~ is replaced (kept as .bak): it does not
 # restart tailscaled after a reboot, and the plain CLI may talk to another user's tailscaled
 if [ "$SUDO_OK" = 0 ] && [ "$TSC_MODE" = system ]; then
@@ -829,7 +843,10 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   [ -n "$TSC_CLI" ] && d="connect this machine to Tailscale or your Headscale (installed)"
   [ "$TSC_MODE" = user ] && d="no sudo: runs as you, in ~; reach the tailnet with tsproxy"
   m_add tailscale "Tailscale" "$d" main "${INSTALL_TAILSCALE:-0}"
-  m_add tailscale-ssh "Tailscale SSH (--ssh)" "others on the tailnet ssh in, access set by its ACLs" sub "${TAILSCALE_SSH:-0}"
+  d="others on the tailnet ssh in, access set by its ACLs"
+  [ "$OS" = Darwin ] && d="others on the tailnet ssh in; runs Homebrew's tailscale, not the app"
+  [ "$TSC_GUI" = 1 ] && d="not possible with the Tailscale app, which is installed here"
+  m_add tailscale-ssh "Tailscale SSH (--ssh)" "$d" sub "${TAILSCALE_SSH:-0}"
   if [ "$OS" = Darwin ]; then
     if [ -n "$KARA_BLOCK" ]; then m_add karabiner "Karabiner-Elements" "$KARA_BLOCK" off 0
     else m_add karabiner "Karabiner-Elements" "Caps Lock switches English / Chinese, held it is Hyper (asks for your password)" main "${INSTALL_KARABINER:-0}"; fi
@@ -941,8 +958,7 @@ fi
 # TAILSCALE_AUTHKEY also without one). Known now, as it may need sudo's password before the install.
 TSC_CONNECT=0
 if [ "$INSTALL_TAILSCALE" = 1 ] && [ -z "${TAILSCALE_AUTHKEY:-}" ] && [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ]; then
-  if [ -n "$TSC_CLI" ] && { [ "$TSC_MODE" = system ] || "$TSC_CLI" daemon status >/dev/null 2>&1; } \
-     && "$TSC_CLI" status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then :
+  if [ -n "$TSC_CLI" ] && { [ "$TSC_MODE" = system ] || "$TSC_CLI" daemon status >/dev/null 2>&1; } && tsc_running; then :
   else TSC_CONNECT=1; fi
 fi
 TSC_NAME=""
@@ -991,13 +1007,6 @@ elif [ "${ASKED:-0}" = 1 ]; then CH="$CH  ${D}(saved for next time; DOTFILES_ASK
 log "Choices: $CH"
 [ -n "${NEW_PLUGINS:-}" ] && log "New in the Claude plugin list: $NEW_PLUGINS"
 [ -n "${NEW_MY_SKILLS:-}" ] && log "New in My Claude skills: $NEW_MY_SKILLS"
-with_timeout() {
-  local s="$1"; shift
-  if has timeout; then timeout "$s" "$@"
-  elif has gtimeout; then gtimeout "$s" "$@"
-  elif has perl; then perl -e 'alarm shift; exec @ARGV or exit 127' "$s" "$@"
-  else "$@"; fi
-}
 export GIT_TERMINAL_PROMPT=0
 [ "$UI" = 1 ] || log "Checking what is installed and the latest versions"
 # NV_REQ / NV_OPT only with Neovim (compilers for the treesitter parsers, clangd, images in nvim)
@@ -1501,14 +1510,16 @@ if [ "$DOCKER_TODO" = install ]; then
 elif [ "$DOCKER_TODO" = group ]; then
   NEED_DOCKER_GROUP=1; NEED_SYS=1
 fi
-NEED_TSC=0; TSC_HOW=""; NEED_TSC_USER=0; TSC_U_CUR=""; TSC_U_LATEST=""
+NEED_TSC=0; NEED_TSC_APP=0; TSC_HOW=""; NEED_TSC_USER=0; TSC_U_CUR=""; TSC_U_LATEST=""
 if [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TSC_MODE" = user ]; then
   TSC_U_CUR="$("$TSC_DATA/bin/tailscale" version 2>/dev/null | head -n 1 || true)"
   TSC_U_LATEST="$(lookup_result tailscale)"
   if outdated "$TSC_U_CUR" "$TSC_U_LATEST"; then
     NEED_TSC_USER=1; user_plan "Tailscale" "$(change "$TSC_U_CUR" "$TSC_U_LATEST" "~/.local/share/tailscale, userspace mode (no sudo)")"
   fi
-elif [ "$INSTALL_TAILSCALE" = 1 ] && [ -z "$TSC_CLI" ]; then
+elif [ "$INSTALL_TAILSCALE" = 1 ] && [ -z "$TSC_CLI" ] && [ "$PM" = brew ] && [ "$TAILSCALE_SSH" != 1 ]; then
+  NEED_TSC_APP=1; TSC_GUI=1; NEED_SYS=1; sys_plan "Tailscale" "new, the app, brew install --cask, asks for your password (sudo)"
+elif [ "$INSTALL_TAILSCALE" = 1 ] && [ -z "$TSC_CLI" ]; then # on macOS only this one can be a Tailscale SSH server
   case "$PM" in
     brew)       TSC_HOW="brew install tailscale, tailscaled started at boot (sudo brew services)" ;;
     pacman)     TSC_HOW="$PM_CMD tailscale, tailscaled started at boot" ;;
@@ -1724,7 +1735,7 @@ failed() { # on a terminal it is shown under its step, and again in the summary
 BREW_SUDO_OFF=0; [ "$PM" = brew ] && [ "${NO_SUDO:-0}" = 1 ] && BREW_SUDO_OFF=1
 SUDO_EARLY=0
 [ "$NEED_SYS" = 1 ] && [ "$SUDO_OK" = 2 ] && SUDO_EARLY=1
-[ "$TSC_CONNECT" = 1 ] && [ "$TSC_MODE" = system ] && [ "$(id -u)" -ne 0 ] && [ "$SUDO_OK" != 0 ] && SUDO_EARLY=1
+[ "$TSC_CONNECT" = 1 ] && [ "$TSC_MODE" = system ] && [ "$TSC_GUI" = 0 ] && [ "$(id -u)" -ne 0 ] && [ "$SUDO_OK" != 0 ] && SUDO_EARLY=1
 [ "$PM" = brew ] && [ "$BREW_SUDO_OFF" = 0 ] && { [ "$NPM_FIX" = 1 ] || [ "$NEED_TSC" = 1 ] || [ "$SPOT_FIX" = 1 ]; } && SUDO_EARLY=1
 if [ "$SUDO_EARLY" = 1 ] && [ "$(id -u)" -ne 0 ]; then
   if ! sudo -n true 2>/dev/null && [ "$HAS_TTY" = 1 ]; then
@@ -1873,6 +1884,13 @@ if [ "$NEED_TSC" = 1 ] && [ "$SUDO_OK" = 1 ]; then
     else TSC_NO_SERVICE=1; fi
   fi
 fi
+if [ "$NEED_TSC_APP" = 1 ]; then
+  step "Installing the Tailscale app"
+  # brew asks for the password itself, as for Karabiner-Elements
+  if [ "$BREW_SUDO_OFF" = 0 ] && on_screen env HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1 brew install --cask tailscale-app && [ -x "$TSC_APP" ]; then
+    TSC_CLI="$TSC_APP"; v="$(defaults read /Applications/Tailscale.app/Contents/Info CFBundleShortVersionString 2>/dev/null || true)"; sys_did "Tailscale app${v:+ $v}"
+  else failed "Tailscale (brew install --cask tailscale-app)"; TSC_GUI=0; fi
+fi
 if [ "$NPM_FIX" = 1 ]; then
   step "Giving ~/.npm back to you"
   if [ "$SUDO_OK" = 1 ] && [ "$BREW_SUDO_OFF" = 0 ] && on_screen sudo chown -R "$(id -u):$(id -g)" "$HOME/.npm"; then
@@ -1965,6 +1983,9 @@ if [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TSC_MODE" = user ]; then
   install_file "$SRC/tailscale/tailscale-user" "$LOCAL_BIN/tailscale" tailscale-user
   ln -sf tailscale "$LOCAL_BIN/tsproxy"
   TSC_CLI="$LOCAL_BIN/tailscale"
+fi
+if [ -x "$TSC_APP" ] && { [ ! -e "$LOCAL_BIN/tailscale" ] || tsc_shim; }; then
+  install_file "$SRC/tailscale/tailscale-app" "$LOCAL_BIN/tailscale" tailscale-app
 fi
 rm -f "$NTFY_HOOK" "$PRISTINE/claude-ntfy.js" # left by an older install (ntfy was dropped)
 rm -rf "${STATE_DIR:?}/git.new"; cp -R "$SRC/git" "$STATE_DIR/git.new"
@@ -2837,14 +2858,30 @@ fi
 
 # ---------- Tailscale: connect once ----------
 TSC_UP_CMD=""
-tsc_running() { "$TSC_CLI" status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; }
+tsc_app_ready() { # open the app and wait until it answers: on its first start macOS asks the user to allow it
+  local i ok=1
+  open -a Tailscale 2>/dev/null || true
+  [ -z "$(tsc_status)" ] || return 0
+  [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ] || return 1
+  step_end
+  printf '\n  %sTailscale%s: allow the app and its VPN configuration, as macOS asks\n' "$TB" "$TN" >/dev/tty
+  printf '  %sSystem Settings > General > Login Items & Extensions > Network Extensions. Waits up to 3 minutes, any key skips%s\n' "$TD" "$TN" >/dev/tty
+  tty_keys
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    if IFS= read -rsn1 -t 2 _ </dev/tty; then break; fi
+    if [ -n "$(tsc_status)" ]; then ok=0; break; fi
+  done
+  tty_back
+  return "$ok"
+}
 if [ "$INSTALL_TAILSCALE" = 1 ] && [ -n "$TSC_CLI" ] && [ "$TSC_NO_SERVICE" = 0 ] \
    && { [ "$TSC_MODE" = system ] || [ -x "$TSC_DATA/bin/tailscaled" ]; }; then
   tsc_ssh=false; [ "$TAILSCALE_SSH" = 1 ] && tsc_ssh=true
-  tsc_args=(up --timeout=10m --ssh="$tsc_ssh")
+  tsc_args=(up --timeout=10m)
+  [ "$TSC_GUI" = 1 ] || tsc_args+=(--ssh="$tsc_ssh") # the app cannot serve ssh
   [ -n "$TSC_SERVER" ] && tsc_args+=(--login-server="$TSC_SERVER")
   [ -n "$TSC_NAME" ] && tsc_args+=(--hostname="$TSC_NAME")
-  tsc_root=0; [ "$TSC_MODE" = system ] && [ "$(id -u)" -ne 0 ] && tsc_root=1 # tailscaled runs as root, not as you
+  tsc_root=0; [ "$TSC_MODE" = system ] && [ "$TSC_GUI" = 0 ] && [ "$(id -u)" -ne 0 ] && tsc_root=1 # tailscaled runs as root, not as you
   [ "$OS" = Linux ] && [ "$tsc_root" = 1 ] && tsc_args+=(--operator="$(id -un)")
   tsc_sudo=()
   if [ "$tsc_root" = 1 ] && [ "$SUDO_OK" != 0 ] && [ "$BREW_SUDO_OFF" = 0 ]; then # not with NO_SUDO=1
@@ -2852,10 +2889,14 @@ if [ "$INSTALL_TAILSCALE" = 1 ] && [ -n "$TSC_CLI" ] && [ "$TSC_NO_SERVICE" = 0 
   fi
   tsc() { ${tsc_sudo[@]+"${tsc_sudo[@]}"} "$TSC_CLI" "$@"; }
   tsc_was_up=0; tsc_running && tsc_was_up=1
-  if [ "$tsc_was_up" = 1 ]; then
-    step "Tailscale: Tailscale SSH $( [ "$tsc_ssh" = true ] && echo on || echo off )"
-    "$TSC_CLI" set --ssh="$tsc_ssh" >/dev/null 2>&1 || on_screen tsc set --ssh="$tsc_ssh" \
-      || failed "Tailscale SSH (tailscale set --ssh=$tsc_ssh)"
+  if [ "$tsc_was_up" = 0 ] && [ "$TSC_GUI" = 1 ] && { [ -n "${TAILSCALE_AUTHKEY:-}" ] || [ "$TSC_CONNECT" = 1 ]; } && ! tsc_app_ready; then
+    TSC_ALLOW=1
+  elif [ "$tsc_was_up" = 1 ]; then
+    if [ "$TSC_GUI" = 0 ]; then
+      step "Tailscale: Tailscale SSH $( [ "$tsc_ssh" = true ] && echo on || echo off )"
+      "$TSC_CLI" set --ssh="$tsc_ssh" >/dev/null 2>&1 || on_screen tsc set --ssh="$tsc_ssh" \
+        || failed "Tailscale SSH (tailscale set --ssh=$tsc_ssh)"
+    fi
     if [ -n "${TAILSCALE_HOSTNAME:-}" ]; then
       step "Tailscale: name $TAILSCALE_HOSTNAME"
       "$TSC_CLI" set --hostname="$TAILSCALE_HOSTNAME" >/dev/null 2>&1 || on_screen tsc set --hostname="$TAILSCALE_HOSTNAME" \
@@ -2894,9 +2935,16 @@ elif [ "$INSTALL_NVIM" = 1 ]; then NEXT+=("Open a new shell, then run nvim (:che
 elif [ "$INSTALL_TMUX" = 1 ]; then NEXT+=("Open a new shell, then run tmux")
 else NEXT+=("Open a new shell (fzf: Ctrl-R, Ctrl-T, Alt-C)"); fi
 NEXT+=(${SIGNIN[@]+"${SIGNIN[@]}"})
+[ "${TSC_ALLOW:-0}" = 0 ] || NEXT+=("Open the Tailscale app and allow its system extension and VPN configuration, as macOS asks")
 [ -n "$TSC_UP_CMD" ] && NEXT+=("Connect Tailscale: $TSC_UP_CMD")
 if [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TSC_MODE" = user ] && [ -x "$TSC_DATA/bin/tailscaled" ]; then
   NEXT+=("Tailscale runs in userspace mode (no sudo): reach the tailnet with tsproxy, e.g. tsproxy ssh HOST, tsproxy curl http://HOST")
+fi
+if [ "$TSC_GUI" = 1 ] && has tailscaled; then
+  NEXT+=("Tailscale is here twice, the app and Homebrew's, and both set routes and DNS. To keep the app: sudo brew services stop tailscale; brew uninstall tailscale")
+fi
+if [ "$TSC_GUI" = 1 ] && [ "$INSTALL_TAILSCALE" = 1 ] && [ "$TAILSCALE_SSH" = 1 ]; then
+  NEXT+=("Tailscale SSH is not on: the macOS app cannot be its server, only Homebrew's tailscale can (docs/tailscale.md)")
 fi
 if [ "$TSC_NO_SERVICE" = 1 ]; then
   v="sudo tailscaled &, no systemd here"; [ "$PM" = brew ] && v="sudo brew services start tailscale"

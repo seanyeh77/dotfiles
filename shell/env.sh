@@ -132,8 +132,8 @@ case "$-" in *i*)
     ( "$HOME/.local/bin/tailscale" daemon autostart >/dev/null 2>&1 & )
   fi
   unset _p
-  # The macOS app keeps its CLI inside the app
+  # The macOS app keeps its CLI inside the app: for one installed after dotfiles, until the installer runs again
   if ! command -v tailscale >/dev/null 2>&1 && [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then
-    tailscale() { /Applications/Tailscale.app/Contents/MacOS/Tailscale "$@"; }
+    tailscale() { TAILSCALE_BE_CLI=1 /Applications/Tailscale.app/Contents/MacOS/Tailscale "$@"; }
   fi ;;
 esac

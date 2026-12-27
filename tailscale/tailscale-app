@@ -1,0 +1,4 @@
+#!/bin/sh
+# dotfiles: the command of the Tailscale app (macOS)
+# The app decides from the environment whether it opens its window or acts as the command: here always the command
+TAILSCALE_BE_CLI=1 exec /Applications/Tailscale.app/Contents/MacOS/Tailscale "$@"

@@ -19,7 +19,7 @@ jobs:
         include:
           - { name: ubuntu-24.04 amd64 + claude, os: ubuntu-24.04, claude: true }
           - { name: ubuntu-24.04 arm64, os: ubuntu-24.04-arm }
-          - { name: macos arm64,        os: macos-latest, bash: /bin/bash, karabiner: true } # macOS's own bash 3.2
+          - { name: macos arm64,        os: macos-latest, bash: /bin/bash, karabiner: true, tailscale: true } # macOS's own bash 3.2
     steps:
       - uses: actions/checkout@v5
       - name: a systemd user manager, as after a login (for cck)
@@ -51,6 +51,7 @@ jobs:
           INSTALL_CLAUDE: ${{ matrix.claude && '1' || '0' }}
           INSTALL_KARABINER: ${{ matrix.karabiner && '1' || '0' }}
           INSTALL_CLOUDFLARE: "1"
+          INSTALL_TAILSCALE: ${{ matrix.tailscale && '1' || '0' }}
           INSTALL_CODEX: "1"
           INSTALL_PI: "1"
       - name: verify
@@ -95,6 +96,20 @@ jobs:
           if grep -F "dotfiles: " "$K/karabiner.json"; then exit 1; fi
           python3 ci/hotkey.py | diff "$RUNNER_TEMP/hotkey.before" -                 # the shortcut is what it was
           [ -d /Applications/Karabiner-Elements.app ]
+      - name: the Tailscale app and its command, and a warning about a second Tailscale
+        if: matrix.tailscale
+        shell: bash -o pipefail {0}
+        env:
+          DOTFILES_DIR: ${{ github.workspace }}
+        run: |
+          [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]
+          if brew list --formula | grep -x tailscale; then exit 1; fi
+          # as a script sees it. Most commands hang here: nobody can allow the system extension
+          env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/bin:/bin" perl -e 'alarm 20; exec @ARGV' tailscale configure sysext status 2>&1 | grep -i "extension state"
+          mkdir "$RUNNER_TEMP/two"; printf '#!/bin/sh\n' > "$RUNNER_TEMP/two/tailscaled"; chmod +x "$RUNNER_TEMP/two/tailscaled"
+          PATH="$RUNNER_TEMP/two:$PATH" INSTALL_TAILSCALE=1 INSTALL_NVIM=0 INSTALL_TMUX=0 INSTALL_CLAUDE=0 INSTALL_PI=0 /bin/bash install.sh 2>&1 | tee "$RUNNER_TEMP/install-two.log"
+          grep -q "Tailscale is here twice" "$RUNNER_TEMP/install-two.log"
+          if grep -q "not installed" "$RUNNER_TEMP/install-two.log"; then exit 1; fi
       - name: started from zsh or sh, the installer hands over to bash
         if: runner.os == 'macOS'
         run: |

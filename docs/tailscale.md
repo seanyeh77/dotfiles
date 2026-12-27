@@ -9,8 +9,20 @@ At the end it prints a URL to sign in; Headscale shows the command its admin has
 
 - **Tailscale SSH** is a sub-item: others on the tailnet can ssh in, as its ACLs allow.
 - On Linux you become the operator, so `tailscale up`, `down` and `status` need no sudo.
-- With the macOS app, a new shell has the `tailscale` command too.
 - A rerun switches only Tailscale SSH and, with `TAILSCALE_HOSTNAME`, the name. To change servers, run `tailscale logout` first, then the installer with `DOTFILES_ASK=1`.
+
+## On macOS
+
+The installer uses the Tailscale app: the one that is in `/Applications`, or a new one from Homebrew (`tailscale-app`). `~/.local/bin/tailscale` runs the CLI inside it, also in scripts. The app has to be open for the machine to be connected; on its first start macOS asks you to allow its system extension and VPN configuration.
+
+The app cannot be a Tailscale SSH server. With Tailscale SSH turned on and no Tailscale on the Mac yet, the installer sets up Homebrew's `tailscale` instead, which runs without an app from boot on.
+
+Keep only one of the two, as both set routes and DNS. The installer uses the app when it finds both, and tells you. To keep the app:
+
+```bash
+sudo brew services stop tailscale
+brew uninstall tailscale
+```
 
 ## Without sudo
 
