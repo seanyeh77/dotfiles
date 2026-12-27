@@ -44,7 +44,7 @@ A variable you set wins over the remembered choice. Without a terminal there is 
 
 | Variable | Effect |
 | --- | --- |
-| `DOTFILES_ASK=1` | Show the checklist again |
+| `DOTFILES_ASK=1` | Show the checklist again, set to your last choices |
 | `ASSUME_YES=1` | Do not ask before installing |
 | `NO_SUDO=1` | Never use sudo |
 | `USE_SUDO=1` | Ask for sudo even outside an admin group |

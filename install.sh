@@ -660,7 +660,7 @@ fi
 case "${DOTFILES_FONT:-}" in 1|0) INSTALL_FONT="${INSTALL_FONT:-$DOTFILES_FONT}"; [ "$DOTFILES_FONT" = 1 ] && FONT_OFFER=1 ;; esac
 ANSWERS="$STATE_DIR/answers"
 SAVED_ANSWERS=0
-if [ "${DOTFILES_ASK:-0}" != 1 ] && [ -f "$ANSWERS" ]; then
+if [ -f "$ANSWERS" ]; then # with DOTFILES_ASK=1 too: the checklist starts from the last choices
   [ -z "${CLAUDE_PLUGINS+set}" ] && grep -q '^CLAUDE_PLUGINS=' "$ANSWERS" && PLUGINS_SAVED=1
   for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_CLOUDFLARED INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_CODEX INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY INSTALL_NVIM INSTALL_TMUX CLAUDE_GIT_HOOK SPICETIFY_OFF INSTALL_KARABINER; do
     v="$(sed -n "s/^$k=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$ANSWERS" | tail -1)"
@@ -848,15 +848,16 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
     MY_SKILLS_KNOWN="$(echo $names)"
   fi
   INSTALL_TAILSCALE="$(m_value tailscale)"; TAILSCALE_SSH="$(m_value tailscale-ssh)"
-  sv_s=""; if [ -n "$SPOT_DIR" ] && [ -z "$SPOT_BLOCK" ]; then
+  # an item that does not apply this time (another terminal, over ssh) keeps its earlier answer
+  sv_s="${INSTALL_SPICETIFY:-}"; if [ -n "$SPOT_DIR" ] && [ -z "$SPOT_BLOCK" ]; then
     INSTALL_SPICETIFY="$(m_value spicetify)"; sv_s="$INSTALL_SPICETIFY"; SPICETIFY_OFF=""
     for e in "${SPICE_ITEMS[@]}"; do nm="${e%%|*}"; [ "$(m_value "spice:$nm")" = 1 ] || SPICETIFY_OFF="${SPICETIFY_OFF:+$SPICETIFY_OFF }$nm"; done
   fi
-  sv_k=""; [ -z "$KARA_BLOCK" ] && { INSTALL_KARABINER="$(m_value karabiner)"; sv_k="$INSTALL_KARABINER"; }
+  sv_k="${INSTALL_KARABINER:-}"; [ -z "$KARA_BLOCK" ] && { INSTALL_KARABINER="$(m_value karabiner)"; sv_k="$INSTALL_KARABINER"; }
   SAVED_ANSWERS=0; ASKED=1
-  sv_d=""; [ -n "$DOCKER_TODO" ] && [ "$DOCKER_BLOCKED" = 0 ] && sv_d="${INSTALL_DOCKER:-0}"
-  sv_t=""; [ -n "$TERM_OFFER" ] && sv_t="${SETUP_TERMINAL:-1}"
-  sv_f=""; [ "$FONT_OFFER" = 1 ] && sv_f="${INSTALL_FONT:-1}"
+  sv_d="${INSTALL_DOCKER:-}"; [ -n "$DOCKER_TODO" ] && [ "$DOCKER_BLOCKED" = 0 ] && sv_d="${INSTALL_DOCKER:-0}"
+  sv_t="${SETUP_TERMINAL:-}"; [ -n "$TERM_OFFER" ] && sv_t="${SETUP_TERMINAL:-1}"
+  sv_f="${INSTALL_FONT:-}"; [ "$FONT_OFFER" = 1 ] && sv_f="${INSTALL_FONT:-1}"
   mkdir -p "$STATE_DIR"
   printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_CLOUDFLARED=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_CODEX=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\nINSTALL_NVIM=%s\nINSTALL_TMUX=%s\nCLAUDE_GIT_HOOK=%s\nSPICETIFY_OFF="%s"\nINSTALL_KARABINER=%s\n' \
     "$INSTALL_CLAUDE" "$CLAUDE_PLUGINS" "$ALL_PLUGINS" "$sv_d" "$sv_t" "$sv_f" \
