@@ -249,8 +249,9 @@ jobs_wait() {
 }
 TTY_WAS="" # the terminal's settings while a menu or a question has changed them
 tty_keys() { # one key at a time, without echo; Ctrl-Z is off, as the shell would get the terminal back like this
+  # -icanon: Ghostty takes line input without echo for a password and shows its lock at the cursor
   TTY_WAS="$(stty -g </dev/tty 2>/dev/null || true)"
-  stty -echo susp undef </dev/tty 2>/dev/null || true
+  stty -echo -icanon min 1 time 0 susp undef </dev/tty 2>/dev/null || true
   stty dsusp undef </dev/tty 2>/dev/null || true # Ctrl-Y, only macOS has it
 }
 tty_back() { [ -z "$TTY_WAS" ] || stty "$TTY_WAS" </dev/tty 2>/dev/null || true; TTY_WAS=""; }
