@@ -20,7 +20,7 @@ A variable you set wins over the remembered choice. Without a terminal there is 
 | `INSTALL_PI`, `INSTALL_CODEX` | pi, Codex |
 | `SETUP_TERMINAL`, `INSTALL_FONT` | Terminal setup, JetBrainsMono Nerd Font |
 | `SETUP_SSH`, `INSTALL_GH` | SSH tools, GitHub CLI |
-| `INSTALL_CLOUDFLARED` | cloudflared |
+| `INSTALL_CLOUDFLARE` | Cloudflare: cloudflared, Wrangler, cf |
 | `INSTALL_DOCKER` | Docker |
 | `INSTALL_TAILSCALE`, `TAILSCALE_SSH` | Tailscale, Tailscale SSH |
 | `INSTALL_KARABINER` | Karabiner-Elements (macOS) |
@@ -32,6 +32,7 @@ A variable you set wins over the remembered choice. Without a terminal there is 
 | --- | --- |
 | `CLAUDE_PLUGINS="a b"` | Only these Claude Code plugins; `none` for none |
 | `MY_SKILLS_OFF="a b"` | Plugins of My Claude skills to leave off |
+| `CLOUDFLARE_OFF="a b"` | Cloudflare tools to leave off: `cloudflared`, `wrangler`, `cf` |
 | `SPICETIFY_OFF="a b"` | Spicetify add-ons to leave off: `marketplace`, `lyrics-plus`, `spicy-lyrics.mjs`, `keyboardShortcut.js`, `fullAppDisplay.js`, `shuffle+.js`, `trashbin.js` |
 | `TAILSCALE_LOGIN_SERVER=URL` | Your Headscale server |
 | `TAILSCALE_AUTHKEY=KEY` | Connect with a pre-auth key, without a browser |

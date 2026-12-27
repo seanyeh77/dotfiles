@@ -662,10 +662,13 @@ ANSWERS="$STATE_DIR/answers"
 SAVED_ANSWERS=0
 if [ -f "$ANSWERS" ]; then # with DOTFILES_ASK=1 too: the checklist starts from the last choices
   [ -z "${CLAUDE_PLUGINS+set}" ] && grep -q '^CLAUDE_PLUGINS=' "$ANSWERS" && PLUGINS_SAVED=1
-  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_CLOUDFLARED INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_CODEX INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY INSTALL_NVIM INSTALL_TMUX CLAUDE_GIT_HOOK SPICETIFY_OFF INSTALL_KARABINER; do
+  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_CLOUDFLARE CLOUDFLARE_OFF INSTALL_CLOUDFLARED INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_CODEX INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY INSTALL_NVIM INSTALL_TMUX CLAUDE_GIT_HOOK SPICETIFY_OFF INSTALL_KARABINER; do
     v="$(sed -n "s/^$k=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$ANSWERS" | tail -1)"
     if [ -z "$(eval "echo \${$k+set}")" ] && grep -q "^$k=" "$ANSWERS"; then eval "$k=\"\$v\""; SAVED_ANSWERS=1; fi
   done
+fi
+if [ -z "${INSTALL_CLOUDFLARE:-}" ] && [ "${INSTALL_CLOUDFLARED:-0}" = 1 ]; then # chosen when it was an item of its own
+  CF_BEFORE=1; CLOUDFLARE_OFF="${CLOUDFLARE_OFF-wrangler cf}"
 fi
 OPEN=0 # something that applies here has no answer yet
 if [ "${PLUGINS_SAVED:-0}" = 1 ] && [ "${INSTALL_CLAUDE:-1}" = 1 ] && [ -n "${CLAUDE_PLUGINS:-}" ]; then
@@ -683,13 +686,19 @@ fi
 [ -n "$DOCKER_TODO" ] && [ "$DOCKER_BLOCKED" = 0 ] && [ -z "${INSTALL_DOCKER:-}" ] && OPEN=1
 [ -n "$TERM_OFFER" ] && [ -z "${SETUP_TERMINAL:-}" ] && OPEN=1
 [ "$FONT_OFFER" = 1 ] && [ -z "${INSTALL_FONT:-}" ] && OPEN=1
-for k in SETUP_SSH INSTALL_GH INSTALL_CLOUDFLARED INSTALL_PI INSTALL_CODEX; do [ -n "${!k:-}" ] || OPEN=1; done
+for k in SETUP_SSH INSTALL_GH INSTALL_CLOUDFLARE INSTALL_PI INSTALL_CODEX; do [ -n "${!k:-}" ] || OPEN=1; done
 [ -z "${INSTALL_TAILSCALE:-}" ] && OPEN=1
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${INSTALL_MY_SKILLS:-}" ] && OPEN=1
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${CLAUDE_GIT_HOOK:-}" ] && OPEN=1
 [ -n "$SPOT_DIR" ] && [ -z "$SPOT_BLOCK" ] && [ -z "${INSTALL_SPICETIFY:-}" ] && OPEN=1
 [ -z "$KARA_BLOCK" ] && [ -z "${INSTALL_KARABINER:-}" ] && OPEN=1
 for k in INSTALL_NVIM INSTALL_TMUX; do [ -n "${!k:-}" ] || OPEN=1; done
+CF_ITEMS=( # name|label|description; all but cloudflared are npm packages of that name
+  "cloudflared|cloudflared|Cloudflare Tunnel: services of this machine on your domain"
+  "wrangler|Wrangler|develop and deploy Workers (230 MB)"
+  "cf|cf|the Cloudflare CLI: account, domains and every product (225 MB)"
+)
+cf_off() { case " ${CLOUDFLARE_OFF:-} " in *" $1 "*) return 0 ;; esac; return 1; } # cf_off NAME: left out?
 M_ID=(); M_LABEL=(); M_DESC=(); M_KIND=(); M_ON=()
 M_PAR=(); M_SUBS=(); M_OPEN=() # the main item of a sub-item, how many sub-items a main item has, are they shown
 M_TOP=0; M_DRAWN=0 # the first visible row (it scrolls in a small window), and the lines of the last draw
@@ -811,7 +820,11 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   [ "$FONT_OFFER" = 1 ] && m_add font "JetBrainsMono Nerd Font" "the icons in nvim and tmux" main "${INSTALL_FONT:-1}"
   m_add ssh "SSH tools" "ssh runs tssh: tsz / trz file transfer, host menu, tsshd" main "${SETUP_SSH:-1}"
   m_add gh "GitHub CLI (gh)" "pull requests, issues and Actions from the terminal; sign in at the end" main "${INSTALL_GH:-1}"
-  m_add cloudflared "cloudflared" "Cloudflare Tunnel: services of this machine on your domain; sign in at the end" main "${INSTALL_CLOUDFLARED:-0}"
+  m_add cloudflare "Cloudflare" "command-line tools for a Cloudflare account; sign in at the end" main "${INSTALL_CLOUDFLARE:-${CF_BEFORE:-0}}"
+  for e in "${CF_ITEMS[@]}"; do
+    IFS='|' read -r nm lab d <<< "$e"; on=1; cf_off "$nm" && on=0
+    m_add "cf:$nm" "$lab" "$d" sub "$on"
+  done
   d="VPN to your tailnet, on Tailscale or your own Headscale; connect at the end"
   [ -n "$TSC_CLI" ] && d="connect this machine to Tailscale or your Headscale (installed)"
   [ "$TSC_MODE" = user ] && d="no sudo: runs as you, in ~; reach the tailnet with tsproxy"
@@ -831,6 +844,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   fi
   [ -z "${NEW_PLUGINS:-}" ] || m_open claude # something new in a group: shown
   [ -z "${NEW_MY_SKILLS:-}" ] || m_open myskills
+  [ -z "${CF_BEFORE:-}" ] || m_open cloudflare
   m_run
   INSTALL_NVIM="$(m_value nvim)"; INSTALL_TMUX="$(m_value tmux)"
   INSTALL_CLAUDE="$(m_value claude)"; CLAUDE_GIT_HOOK="$(m_value claude-githook)"
@@ -841,7 +855,9 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   [ -n "$TERM_OFFER" ] && SETUP_TERMINAL="$(m_value terminal)"
   [ "$FONT_OFFER" = 1 ] && INSTALL_FONT="$(m_value font)"
   SETUP_SSH="$(m_value ssh)"
-  INSTALL_GH="$(m_value gh)"; INSTALL_CLOUDFLARED="$(m_value cloudflared)"
+  INSTALL_GH="$(m_value gh)"
+  INSTALL_CLOUDFLARE="$(m_value cloudflare)"; CLOUDFLARE_OFF=""
+  for e in "${CF_ITEMS[@]}"; do nm="${e%%|*}"; [ "$(m_value "cf:$nm")" = 1 ] || CLOUDFLARE_OFF="${CLOUDFLARE_OFF:+$CLOUDFLARE_OFF }$nm"; done
   INSTALL_PI="$(m_value pi)"; INSTALL_CODEX="$(m_value codex)"; INSTALL_MY_SKILLS="$(m_value myskills)"
   if names="$(my_skills_names 2>/dev/null)"; then
     MY_SKILLS_OFF=""; for p in $names; do [ "$(m_value "mysk:$p")" = 1 ] || MY_SKILLS_OFF="${MY_SKILLS_OFF:+$MY_SKILLS_OFF }$p"; done
@@ -859,16 +875,21 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   sv_t="${SETUP_TERMINAL:-}"; [ -n "$TERM_OFFER" ] && sv_t="${SETUP_TERMINAL:-1}"
   sv_f="${INSTALL_FONT:-}"; [ "$FONT_OFFER" = 1 ] && sv_f="${INSTALL_FONT:-1}"
   mkdir -p "$STATE_DIR"
-  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_CLOUDFLARED=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_CODEX=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\nINSTALL_NVIM=%s\nINSTALL_TMUX=%s\nCLAUDE_GIT_HOOK=%s\nSPICETIFY_OFF="%s"\nINSTALL_KARABINER=%s\n' \
+  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_CLOUDFLARE=%s\nCLOUDFLARE_OFF="%s"\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_CODEX=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\nINSTALL_NVIM=%s\nINSTALL_TMUX=%s\nCLAUDE_GIT_HOOK=%s\nSPICETIFY_OFF="%s"\nINSTALL_KARABINER=%s\n' \
     "$INSTALL_CLAUDE" "$CLAUDE_PLUGINS" "$ALL_PLUGINS" "$sv_d" "$sv_t" "$sv_f" \
-    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_CLOUDFLARED" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_CODEX" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" "$sv_s" "$INSTALL_NVIM" "$INSTALL_TMUX" "$CLAUDE_GIT_HOOK" "${SPICETIFY_OFF:-}" "$sv_k" > "$ANSWERS"
+    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_CLOUDFLARE" "$CLOUDFLARE_OFF" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_CODEX" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" "$sv_s" "$INSTALL_NVIM" "$INSTALL_TMUX" "$CLAUDE_GIT_HOOK" "${SPICETIFY_OFF:-}" "$sv_k" > "$ANSWERS"
 fi
 KARA_OFF=0; [ "${INSTALL_KARABINER:-}" = 0 ] && KARA_OFF=1 # turned off by choice (not just never asked): the rule goes
 : "${INSTALL_CLAUDE:=0}" "${INSTALL_DOCKER:=0}" "${SETUP_TERMINAL:=1}" "${INSTALL_FONT:=1}" "${SETUP_SSH:=1}" \
-  "${INSTALL_GH:=1}" "${INSTALL_CLOUDFLARED:=0}" "${INSTALL_PI:=0}" "${INSTALL_CODEX:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}" "${INSTALL_SPICETIFY:=0}" \
+  "${INSTALL_GH:=1}" "${INSTALL_CLOUDFLARE:=${CF_BEFORE:-0}}" "${INSTALL_PI:=0}" "${INSTALL_CODEX:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}" "${INSTALL_SPICETIFY:=0}" \
   "${INSTALL_NVIM:=1}" "${INSTALL_TMUX:=1}" "${CLAUDE_GIT_HOOK:=1}" "${INSTALL_KARABINER:=0}"
-WANT_NODE=0 # for the LSP servers, pi, Codex, and the edits of Claude's settings (node -e)
-{ [ "$INSTALL_NVIM" = 1 ] || [ "$INSTALL_PI" = 1 ] || [ "$INSTALL_CODEX" = 1 ] || [ "$INSTALL_CLAUDE" = 1 ]; } && WANT_NODE=1
+INSTALL_CLOUDFLARED=0; NPM_ON=() # of the Cloudflare tools: from its releases or Homebrew, and the ones from npm
+if [ "$INSTALL_CLOUDFLARE" = 1 ]; then
+  cf_off cloudflared || INSTALL_CLOUDFLARED=1
+  for e in "${CF_ITEMS[@]:1}"; do cf_off "${e%%|*}" || NPM_ON+=("$e"); done
+fi
+WANT_NODE=0 # for the LSP servers, pi, Codex, Wrangler, cf, and the edits of Claude's settings (node -e)
+{ [ "$INSTALL_NVIM" = 1 ] || [ "$INSTALL_PI" = 1 ] || [ "$INSTALL_CODEX" = 1 ] || [ "$INSTALL_CLAUDE" = 1 ] || [ ${#NPM_ON[@]} -gt 0 ]; } && WANT_NODE=1
 DF_WHERE="~/.config/dotfiles" # where the config files go, for the plan and the summary
 [ "$INSTALL_TMUX" = 1 ] && DF_WHERE="~/.tmux.conf.local, $DF_WHERE"
 [ "$INSTALL_NVIM" = 1 ] && DF_WHERE="~/.config/nvim, $DF_WHERE"
@@ -954,7 +975,7 @@ if [ "$USE_ITERM" = 1 ] || [ "$USE_GHOSTTY" = 1 ]; then CH="$CH $S_DOT terminal 
 [ "$SETUP_SSH" = 1 ] && CH="$CH $S_DOT SSH tools"
 [ "$INSTALL_MY_SKILLS" = 1 ] && CH="$CH $S_DOT my skills"
 [ "$INSTALL_GH" = 1 ] && CH="$CH $S_DOT gh"
-[ "$INSTALL_CLOUDFLARED" = 1 ] && CH="$CH $S_DOT cloudflared"
+[ "$INSTALL_CLOUDFLARE" = 1 ] && CH="$CH $S_DOT Cloudflare"
 [ "$INSTALL_PI" = 1 ] && CH="$CH $S_DOT pi"
 [ "$INSTALL_CODEX" = 1 ] && CH="$CH $S_DOT Codex"
 [ "$INSTALL_SPICETIFY" = 1 ] && CH="$CH $S_DOT Spicetify"
@@ -1218,14 +1239,12 @@ lk_dotfiles() { # the commit this install would use
   elif has git; then timeout_cmd 30 git ls-remote "$DOTFILES_REPO" HEAD 2>/dev/null | awk '{print $1}'; fi
 }
 lookup dotfiles "dotfiles" lk_dotfiles
-lk_pi() { # latest version of pi on npm
-  fetch_quiet "https://registry.npmjs.org/@earendil-works%2Fpi-coding-agent/latest" | grep -o '"version": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
+lk_npm() { # lk_npm PACKAGE: its latest version on npm (a / in the name is %2F)
+  fetch_quiet "https://registry.npmjs.org/$1/latest" | grep -o '"version": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
 }
-[ "$INSTALL_PI" = 1 ] && lookup pi "pi" lk_pi
-lk_codex() { # latest version of Codex on npm
-  fetch_quiet "https://registry.npmjs.org/@openai%2Fcodex/latest" | grep -o '"version": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
-}
-[ "$INSTALL_CODEX" = 1 ] && lookup codex "Codex" lk_codex
+[ "$INSTALL_PI" = 1 ] && lookup pi "pi" lk_npm @earendil-works%2Fpi-coding-agent
+[ "$INSTALL_CODEX" = 1 ] && lookup codex "Codex" lk_npm @openai%2Fcodex
+for e in ${NPM_ON[@]+"${NPM_ON[@]}"}; do IFS='|' read -r nm lab _ <<< "$e"; lookup "npm_$nm" "$lab" lk_npm "$nm"; done
 # Spicy Lyrics' own build is a one-line loader that imports the latest release from its CDN, so it updates
 # itself; only the loader is kept here (a copy from Marketplace as well would load it twice)
 SPICY_URL=https://raw.githubusercontent.com/Spikerko/spicy-lyrics/main/builds/spicy-lyrics.mjs
@@ -1347,6 +1366,12 @@ if [ "$INSTALL_CODEX" = 1 ]; then
   CODEX_LATEST="$(lookup_result codex)"
   outdated "$CODEX_CUR" "$CODEX_LATEST" && NEED_CODEX=1
 fi
+NPM_CUR=(); NPM_LATEST=(); NPM_NEED=()
+npm_version() { pi_version "$LOCAL_OPT/$1/node_modules/$1/package.json"; } # npm_version PACKAGE: the installed one
+for i in ${NPM_ON[@]+"${!NPM_ON[@]}"}; do
+  nm="${NPM_ON[$i]%%|*}"; NPM_CUR[i]="$(npm_version "$nm")"; NPM_LATEST[i]="$(lookup_result "npm_$nm")"
+  NPM_NEED[i]=0; outdated "${NPM_CUR[i]}" "${NPM_LATEST[i]}" && NPM_NEED[i]=1
+done
 NEED_CLAUDE=0; CLAUDE_CUR=""; CLAUDE_LATEST=""; MISS_PLUGINS=""; NEED_MY_SKILLS=0
 INSTALLED_PLUGINS=""
 if [ "$INSTALL_CLAUDE" = 1 ]; then
@@ -1534,6 +1559,10 @@ fi
 [ "$NEED_SPICE_APPLY" = 1 ] && user_plan "Spotify" "themed with Spicetify: $SPICE_ON"
 [ "$NEED_PI" = 1 ]       && user_plan "pi" "$(change "$PI_CUR" "$PI_LATEST" "~/.local/opt/pi")"
 [ "$NEED_CODEX" = 1 ]    && user_plan "Codex" "$(change "$CODEX_CUR" "$CODEX_LATEST" "~/.local/opt/codex")"
+for i in ${NPM_ON[@]+"${!NPM_ON[@]}"}; do
+  IFS='|' read -r nm lab _ <<< "${NPM_ON[$i]}"
+  [ "${NPM_NEED[i]}" = 0 ] || user_plan "$lab" "$(change "${NPM_CUR[i]}" "${NPM_LATEST[i]}" "~/.local/opt/$nm")"
+done
 [ "$NEED_CLAUDE" = 1 ]   && user_plan "Claude Code" "$(change "$CLAUDE_CUR" "$CLAUDE_LATEST" "~/.local/bin")"
 if [ -n "$MISS_PLUGINS" ]; then
   n=0; for p in $MISS_PLUGINS; do n=$((n + 1)); done
@@ -2181,6 +2210,20 @@ job_codex() { # Codex: npm package in ~/.local/opt/codex (the program for this m
     failed "Codex ($v, npm install @openai/codex)"
   fi
 }
+job_npm() { # job_npm INDEX: one tool of NPM_ON, in ~/.local/opt/NAME (needs Node.js 22.19+)
+  local nm lab v="${NPM_LATEST[$1]:-latest}" cur="${NPM_CUR[$1]}" nv d
+  IFS='|' read -r nm lab _ <<< "${NPM_ON[$1]}"; d="$LOCAL_OPT/$nm"
+  step "Installing $lab $v in ~/.local/opt/$nm"
+  nv="$(node -v 2>/dev/null | tr -d v || true)"
+  if [ -z "$nv" ] || ver_lt "$nv" 22.19.0; then failed "$lab (needs Node.js 22.19 or newer${nv:+, found $nv})"; return 0; fi
+  # its own npm cache, removed afterwards, as for Codex
+  if npm install --silent --no-fund --no-audit --cache "$d/.cache" --prefix "$d" "$nm@$v" >/dev/null \
+     && "$d/node_modules/.bin/$nm" --version >/dev/null 2>&1; then
+    ln -sf "$d/node_modules/.bin/$nm" "$LOCAL_BIN/$nm"
+    did "$lab $(npm_version "$nm")${cur:+ (was $cur)}"
+  else failed "$lab ($v, npm install $nm)"; fi
+  rm -rf "$d/.cache"
+}
 job_tailscale() { # userspace mode: Tailscale's static build (tailscale, tailscaled) in ~/.local/share/tailscale/bin
   local v="$TSC_U_LATEST" d="$TMP/tailscale-dl" n
   [ -n "$v" ] || v="$(lk_tailscale || true)"
@@ -2660,6 +2703,9 @@ job parsers "Treesitter parsers" job_parsers
 fi # Neovim
 [ "$NEED_PI" = 1 ] && job pi "pi" job_pi # after Node.js (installed in the first round)
 [ "$NEED_CODEX" = 1 ] && job codex "Codex" job_codex
+for i in ${NPM_ON[@]+"${!NPM_ON[@]}"}; do
+  [ "${NPM_NEED[i]}" = 0 ] || { IFS='|' read -r nm lab _ <<< "${NPM_ON[$i]}"; job "npm_$nm" "$lab" job_npm "$i"; }
+done
 [ "$INSTALL_CLAUDE" = 1 ] && job claude_plugins "Claude Code plugins" job_claude_plugins
 [ "$RM_CCK" = 1 ] && job cck "cck" job_cck_remove
 jobs_wait
@@ -2699,12 +2745,22 @@ if [ "$INSTALL_GH" = 1 ] && has gh && ! gh auth status >/dev/null 2>&1; then
   if gh auth status >/dev/null 2>&1; then did "GitHub CLI: signed in"; else SIGNIN+=("Sign in to GitHub: gh auth login"); fi
 fi
 if [ "$INSTALL_CLOUDFLARED" = 1 ] && has cloudflared; then
-  cf_in() { [ -s "${TUNNEL_ORIGIN_CERT:-$HOME/.cloudflared/cert.pem}" ]; }
-  if ! cf_in; then
-    sign_in "cloudflared" "sign in to Cloudflare now? (needs a domain there)" cloudflared tunnel login || true
-    if cf_in; then did "cloudflared: signed in"; else SIGNIN+=("Sign in to Cloudflare: cloudflared tunnel login (needs a domain there)"); fi
+  tunnel_in() { [ -s "${TUNNEL_ORIGIN_CERT:-$HOME/.cloudflared/cert.pem}" ]; }
+  if ! tunnel_in; then
+    sign_in "cloudflared" "sign in to Cloudflare for tunnels now? (needs a domain there)" cloudflared tunnel login || true
+    if tunnel_in; then did "cloudflared: signed in"; else SIGNIN+=("Sign in cloudflared: cloudflared tunnel login (needs a domain on Cloudflare)"); fi
   fi
 fi
+for e in ${NPM_ON[@]+"${NPM_ON[@]}"}; do # each keeps a sign-in of its own
+  IFS='|' read -r nm lab _ <<< "$e"; [ -x "$LOCAL_BIN/$nm" ] || continue
+  if [ "$nm" = cf ]; then npm_who=(auth whoami); npm_login=(auth login)
+  else npm_who=(whoami --json); npm_login=(login); [ "$NO_DESKTOP" = 0 ] || npm_login+=(--device); fi
+  npm_in() { timeout_cmd 30 "$LOCAL_BIN/$nm" "${npm_who[@]}" 2>/dev/null | grep -E '"(loggedIn|authenticated)": *true' >/dev/null; }
+  if ! npm_in; then
+    sign_in "$lab" "sign in to Cloudflare now?" "$LOCAL_BIN/$nm" "${npm_login[@]}" || true
+    if npm_in; then did "$lab: signed in"; else SIGNIN+=("Sign in $lab: $nm ${npm_login[*]}"); fi
+  fi
+done
 CLAUDE_IN=0
 if [ "$INSTALL_CLAUDE" = 1 ] && has claude; then
   claude_in() { timeout_cmd 30 claude auth status >/dev/null 2>&1; }

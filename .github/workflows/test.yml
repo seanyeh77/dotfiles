@@ -50,7 +50,7 @@ jobs:
           DOTFILES_DIR: ${{ github.workspace }}
           INSTALL_CLAUDE: ${{ matrix.claude && '1' || '0' }}
           INSTALL_KARABINER: ${{ matrix.karabiner && '1' || '0' }}
-          INSTALL_CLOUDFLARED: "1"
+          INSTALL_CLOUDFLARE: "1"
           INSTALL_CODEX: "1"
           INSTALL_PI: "1"
       - name: verify
@@ -63,10 +63,15 @@ jobs:
           "$HOME/.local/bin/pi" --version
           "$HOME/.local/bin/pi" auth --help | grep "auth login"   # what the installer runs to sign in
           [ ! -e "$HOME/.local/opt/pi/node_modules/@mariozechner" ]
-      - name: cloudflared runs
+      - name: cloudflared, Wrangler and cf run
         run: |
           cloudflared --version
           cloudflared tunnel login --help | grep "tunnel login"   # what the installer runs to sign in
+          "$HOME/.local/bin/wrangler" --version
+          "$HOME/.local/bin/wrangler" login --help | grep -e --device
+          { "$HOME/.local/bin/wrangler" whoami --json || true; } | grep '"loggedIn"'   # how it knows whether you are signed in
+          "$HOME/.local/bin/cf" --version
+          "$HOME/.local/bin/cf" auth whoami | grep '"authenticated"'
       - name: Codex runs, and nothing of its download stays
         run: |
           [ "$(readlink "$HOME/.local/bin/codex")" = "$HOME/.local/opt/codex/node_modules/.bin/codex" ]

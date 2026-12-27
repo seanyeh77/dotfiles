@@ -31,7 +31,7 @@ Always installed: git, ripgrep, fd, fzf, uv, Python and the [shell setup](docs/t
 | Terminal setup, JetBrainsMono Nerd Font | on | [Terminal](docs/terminal.md). Offered only where they apply |
 | SSH tools | on | [SSH](docs/terminal.md#ssh) |
 | [GitHub CLI](https://cli.github.com) | on | |
-| cloudflared | off | [Cloudflare Tunnel](docs/cloudflared.md), without sudo |
+| Cloudflare | off | [cloudflared, Wrangler and cf](docs/cloudflare.md), without sudo |
 | Docker | off | Needs sudo. Docker Desktop on macOS; Engine and Compose on Linux, with you in the `docker` group |
 | Tailscale | off | [Tailscale or Headscale](docs/tailscale.md), also without sudo |
 | Karabiner-Elements | off | [Caps Lock for input sources and shortcuts](docs/karabiner.md), macOS only |
