@@ -20,6 +20,7 @@ A variable you set wins over the remembered choice. Without a terminal there is 
 | `INSTALL_PI`, `INSTALL_CODEX` | pi, Codex |
 | `SETUP_TERMINAL`, `INSTALL_FONT` | Terminal setup, JetBrainsMono Nerd Font |
 | `SETUP_SSH`, `INSTALL_GH` | SSH tools, GitHub CLI |
+| `INSTALL_CLOUDFLARED` | cloudflared |
 | `INSTALL_DOCKER` | Docker |
 | `INSTALL_TAILSCALE`, `TAILSCALE_SSH` | Tailscale, Tailscale SSH |
 | `INSTALL_KARABINER` | Karabiner-Elements (macOS) |

@@ -662,7 +662,7 @@ ANSWERS="$STATE_DIR/answers"
 SAVED_ANSWERS=0
 if [ "${DOTFILES_ASK:-0}" != 1 ] && [ -f "$ANSWERS" ]; then
   [ -z "${CLAUDE_PLUGINS+set}" ] && grep -q '^CLAUDE_PLUGINS=' "$ANSWERS" && PLUGINS_SAVED=1
-  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_CODEX INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY INSTALL_NVIM INSTALL_TMUX CLAUDE_GIT_HOOK SPICETIFY_OFF INSTALL_KARABINER; do
+  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_CLOUDFLARED INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_CODEX INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY INSTALL_NVIM INSTALL_TMUX CLAUDE_GIT_HOOK SPICETIFY_OFF INSTALL_KARABINER; do
     v="$(sed -n "s/^$k=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$ANSWERS" | tail -1)"
     if [ -z "$(eval "echo \${$k+set}")" ] && grep -q "^$k=" "$ANSWERS"; then eval "$k=\"\$v\""; SAVED_ANSWERS=1; fi
   done
@@ -683,7 +683,7 @@ fi
 [ -n "$DOCKER_TODO" ] && [ "$DOCKER_BLOCKED" = 0 ] && [ -z "${INSTALL_DOCKER:-}" ] && OPEN=1
 [ -n "$TERM_OFFER" ] && [ -z "${SETUP_TERMINAL:-}" ] && OPEN=1
 [ "$FONT_OFFER" = 1 ] && [ -z "${INSTALL_FONT:-}" ] && OPEN=1
-for k in SETUP_SSH INSTALL_GH INSTALL_PI INSTALL_CODEX; do [ -n "${!k:-}" ] || OPEN=1; done
+for k in SETUP_SSH INSTALL_GH INSTALL_CLOUDFLARED INSTALL_PI INSTALL_CODEX; do [ -n "${!k:-}" ] || OPEN=1; done
 [ -z "${INSTALL_TAILSCALE:-}" ] && OPEN=1
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${INSTALL_MY_SKILLS:-}" ] && OPEN=1
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${CLAUDE_GIT_HOOK:-}" ] && OPEN=1
@@ -811,6 +811,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   [ "$FONT_OFFER" = 1 ] && m_add font "JetBrainsMono Nerd Font" "the icons in nvim and tmux" main "${INSTALL_FONT:-1}"
   m_add ssh "SSH tools" "ssh runs tssh: tsz / trz file transfer, host menu, tsshd" main "${SETUP_SSH:-1}"
   m_add gh "GitHub CLI (gh)" "pull requests, issues and Actions from the terminal; sign in at the end" main "${INSTALL_GH:-1}"
+  m_add cloudflared "cloudflared" "Cloudflare Tunnel: services of this machine on your domain; sign in at the end" main "${INSTALL_CLOUDFLARED:-0}"
   d="VPN to your tailnet, on Tailscale or your own Headscale; connect at the end"
   [ -n "$TSC_CLI" ] && d="connect this machine to Tailscale or your Headscale (installed)"
   [ "$TSC_MODE" = user ] && d="no sudo: runs as you, in ~; reach the tailnet with tsproxy"
@@ -840,7 +841,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   [ -n "$TERM_OFFER" ] && SETUP_TERMINAL="$(m_value terminal)"
   [ "$FONT_OFFER" = 1 ] && INSTALL_FONT="$(m_value font)"
   SETUP_SSH="$(m_value ssh)"
-  INSTALL_GH="$(m_value gh)"
+  INSTALL_GH="$(m_value gh)"; INSTALL_CLOUDFLARED="$(m_value cloudflared)"
   INSTALL_PI="$(m_value pi)"; INSTALL_CODEX="$(m_value codex)"; INSTALL_MY_SKILLS="$(m_value myskills)"
   if names="$(my_skills_names 2>/dev/null)"; then
     MY_SKILLS_OFF=""; for p in $names; do [ "$(m_value "mysk:$p")" = 1 ] || MY_SKILLS_OFF="${MY_SKILLS_OFF:+$MY_SKILLS_OFF }$p"; done
@@ -857,13 +858,13 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   sv_t=""; [ -n "$TERM_OFFER" ] && sv_t="${SETUP_TERMINAL:-1}"
   sv_f=""; [ "$FONT_OFFER" = 1 ] && sv_f="${INSTALL_FONT:-1}"
   mkdir -p "$STATE_DIR"
-  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_CODEX=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\nINSTALL_NVIM=%s\nINSTALL_TMUX=%s\nCLAUDE_GIT_HOOK=%s\nSPICETIFY_OFF="%s"\nINSTALL_KARABINER=%s\n' \
+  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_CLOUDFLARED=%s\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_CODEX=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\nINSTALL_NVIM=%s\nINSTALL_TMUX=%s\nCLAUDE_GIT_HOOK=%s\nSPICETIFY_OFF="%s"\nINSTALL_KARABINER=%s\n' \
     "$INSTALL_CLAUDE" "$CLAUDE_PLUGINS" "$ALL_PLUGINS" "$sv_d" "$sv_t" "$sv_f" \
-    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_CODEX" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" "$sv_s" "$INSTALL_NVIM" "$INSTALL_TMUX" "$CLAUDE_GIT_HOOK" "${SPICETIFY_OFF:-}" "$sv_k" > "$ANSWERS"
+    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_CLOUDFLARED" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_CODEX" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" "$sv_s" "$INSTALL_NVIM" "$INSTALL_TMUX" "$CLAUDE_GIT_HOOK" "${SPICETIFY_OFF:-}" "$sv_k" > "$ANSWERS"
 fi
 KARA_OFF=0; [ "${INSTALL_KARABINER:-}" = 0 ] && KARA_OFF=1 # turned off by choice (not just never asked): the rule goes
 : "${INSTALL_CLAUDE:=0}" "${INSTALL_DOCKER:=0}" "${SETUP_TERMINAL:=1}" "${INSTALL_FONT:=1}" "${SETUP_SSH:=1}" \
-  "${INSTALL_GH:=1}" "${INSTALL_PI:=0}" "${INSTALL_CODEX:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}" "${INSTALL_SPICETIFY:=0}" \
+  "${INSTALL_GH:=1}" "${INSTALL_CLOUDFLARED:=0}" "${INSTALL_PI:=0}" "${INSTALL_CODEX:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}" "${INSTALL_SPICETIFY:=0}" \
   "${INSTALL_NVIM:=1}" "${INSTALL_TMUX:=1}" "${CLAUDE_GIT_HOOK:=1}" "${INSTALL_KARABINER:=0}"
 WANT_NODE=0 # for the LSP servers, pi, Codex, and the edits of Claude's settings (node -e)
 { [ "$INSTALL_NVIM" = 1 ] || [ "$INSTALL_PI" = 1 ] || [ "$INSTALL_CODEX" = 1 ] || [ "$INSTALL_CLAUDE" = 1 ]; } && WANT_NODE=1
@@ -952,6 +953,7 @@ if [ "$USE_ITERM" = 1 ] || [ "$USE_GHOSTTY" = 1 ]; then CH="$CH $S_DOT terminal 
 [ "$SETUP_SSH" = 1 ] && CH="$CH $S_DOT SSH tools"
 [ "$INSTALL_MY_SKILLS" = 1 ] && CH="$CH $S_DOT my skills"
 [ "$INSTALL_GH" = 1 ] && CH="$CH $S_DOT gh"
+[ "$INSTALL_CLOUDFLARED" = 1 ] && CH="$CH $S_DOT cloudflared"
 [ "$INSTALL_PI" = 1 ] && CH="$CH $S_DOT pi"
 [ "$INSTALL_CODEX" = 1 ] && CH="$CH $S_DOT Codex"
 [ "$INSTALL_SPICETIFY" = 1 ] && CH="$CH $S_DOT Spicetify"
@@ -1000,6 +1002,7 @@ esac
 [ "$INSTALL_TMUX" = 1 ] && OS_REQ+=(tmux)
 [ "$INSTALL_NVIM" = 1 ] && { OS_REQ+=("${NV_REQ[@]}"); OS_OPT+=("${NV_OPT[@]}"); }
 [ "$PM" = brew ] && [ "$INSTALL_GH" = 1 ] && OS_OPT+=(gh)
+[ "$PM" = brew ] && [ "$INSTALL_CLOUDFLARED" = 1 ] && OS_OPT+=(cloudflared)
 BREW_LIST=""
 if [ "$PM" = brew ] && has brew; then BREW_LIST=" $(brew list --formula -1 2>/dev/null | tr '\n' ' ' || true) "; fi
 pkg_installed() { # pkg_installed PACKAGE
@@ -1238,11 +1241,12 @@ if [ "$INSTALL_CLAUDE" = 1 ]; then
   has claude && lookup claude_plugins "Claude plugins" timeout_cmd 60 claude plugin list
 fi
 # Single binaries from GitHub releases into ~/.local/bin (Linux; macOS takes them from Homebrew).
-# name|label|repo|asset|folder in the archive|files (the last one is checked)|when|note
+# name|label|repo|asset (a .tar.gz, or the binary itself)|folder in the archive|files (the last one is checked)|when|note
 # In asset and folder: @V the version, @X x86_64 / aarch64, @Y x86_64 / arm64, @A amd64 / arm64
 REL_TOOLS=(
   "lazygit|lazygit|jesseduffield/lazygit|lazygit_@V_Linux_@Y.tar.gz||lazygit|INSTALL_NVIM|"
   "gh|GitHub CLI (gh)|cli/cli|gh_@V_linux_@A.tar.gz|gh_@V_linux_@A/bin|gh|INSTALL_GH|"
+  "cloudflared|cloudflared|cloudflare/cloudflared|cloudflared-linux-@A||cloudflared|INSTALL_CLOUDFLARED|Cloudflare Tunnel"
   "fzf|fzf|junegunn/fzf|fzf-@V-linux_@A.tar.gz||fzf||Ctrl-R, Ctrl-T, Alt-C in the shell"
   "trzsz|trzsz|trzsz/trzsz-go|trzsz_@V_linux_@X.tar.gz|trzsz_@V_linux_@X|trz tsz trzsz|SETUP_SSH|tsz / trz: download / upload over ssh"
   "tssh|tssh|trzsz/trzsz-ssh|tssh_@V_linux_@X.tar.gz|tssh_@V_linux_@X|tssh|SETUP_SSH|ssh with file transfer, host menu"
@@ -1302,7 +1306,8 @@ REL_CUR=(); REL_LATEST=(); REL_NEED=()
 for i in ${REL_ON[@]+"${REL_ON[@]}"}; do
   IFS='|' read -r nm _ _ _ _ files _ _ <<< "${REL_TOOLS[$i]}"; b="$LOCAL_BIN/${files##* }"
   REL_CUR[i]=""; [ -x "$b" ] && REL_CUR[i]="$("$b" --version 2>&1 | grep -o '[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*' | head -n 1 || true)"
-  REL_CUR[i]="${REL_CUR[i]:+v${REL_CUR[i]}}"; REL_LATEST[i]="$(lookup_result "rel_$nm")"
+  REL_LATEST[i]="$(lookup_result "rel_$nm")"
+  case "${REL_LATEST[i]}" in [0-9]*) ;; *) REL_CUR[i]="${REL_CUR[i]:+v${REL_CUR[i]}}" ;; esac # written like the release's tag
   REL_NEED[i]=0; outdated "${REL_CUR[i]}" "${REL_LATEST[i]}" && REL_NEED[i]=1
 done
 SSH_CFG="$HOME/.ssh/config"
@@ -2042,7 +2047,8 @@ job_rel() { # job_rel INDEX: one tool of REL_TOOLS, from its GitHub release
   [ -n "$ver" ] || { failed "$label (could not look up the latest release)"; return 0; }
   for f in asset dir; do v="${!f//@V/${ver#v}}"; v="${v//@X/$x}"; v="${v//@Y/$y}"; printf -v "$f" '%s' "${v//@A/$a}"; done
   d="$TMP/rel-$nm"; rm -rf "$d"; mkdir -p "$d"
-  if fetch_once "https://github.com/$repo/releases/download/$ver/$asset" "$d.tgz" && tar -C "$d" -xzf "$d.tgz" \
+  if fetch_once "https://github.com/$repo/releases/download/$ver/$asset" "$d.dl" \
+     && case "$asset" in *.tar.gz) tar -C "$d" -xzf "$d.dl" ;; *) chmod +x "$d.dl" && mv "$d.dl" "$d/$files" ;; esac \
      && [ -x "$d/$dir/${files##* }" ]; then
     for f in $files; do [ ! -f "$d/$dir/$f" ] || mv -f "$d/$dir/$f" "$LOCAL_BIN/$f"; done
     did "$label $ver${cur:+ (was $cur)}"
@@ -2669,7 +2675,7 @@ if [ "$INSTALL_CLAUDE" = 1 ]; then
   fi
 fi
 
-# ---------- Sign in once: GitHub CLI, Claude Code, Codex, pi, Claude's MCP servers ----------
+# ---------- Sign in once: GitHub CLI, Cloudflare, Claude Code, Codex, pi, Claude's MCP servers ----------
 # no desktop here (a server, or over ssh): print the page instead of trying to open a browser
 NO_DESKTOP=0
 if [ -n "${SSH_CONNECTION:-}" ] || { [ "$OS" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then NO_DESKTOP=1; fi
@@ -2690,6 +2696,13 @@ if [ "$INSTALL_GH" = 1 ] && has gh && ! gh auth status >/dev/null 2>&1; then
   b="${GH_BROWSER:-}"; [ "$NO_DESKTOP" = 1 ] && b="${b:-echo Open this page on your own computer and enter the code:}"
   sign_in "GitHub CLI" "sign in to GitHub now?" env GH_BROWSER="$b" GLAMOUR_STYLE="${GLAMOUR_STYLE:-dark}" gh auth login -h github.com || true
   if gh auth status >/dev/null 2>&1; then did "GitHub CLI: signed in"; else SIGNIN+=("Sign in to GitHub: gh auth login"); fi
+fi
+if [ "$INSTALL_CLOUDFLARED" = 1 ] && has cloudflared; then
+  cf_in() { [ -s "${TUNNEL_ORIGIN_CERT:-$HOME/.cloudflared/cert.pem}" ]; }
+  if ! cf_in; then
+    sign_in "cloudflared" "sign in to Cloudflare now? (needs a domain there)" cloudflared tunnel login || true
+    if cf_in; then did "cloudflared: signed in"; else SIGNIN+=("Sign in to Cloudflare: cloudflared tunnel login (needs a domain there)"); fi
+  fi
 fi
 CLAUDE_IN=0
 if [ "$INSTALL_CLAUDE" = 1 ] && has claude; then

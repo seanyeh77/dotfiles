@@ -13,7 +13,7 @@ curl -fsSL seanyeh77.github.io/dotfiles | bash
 1. **Choose** the parts in a checklist: `↑↓` move, `Space` toggles, `→` / `←` open and close an item with sub-items, `Enter` continues. The choices are remembered.
 2. **Plan**: see what will be installed or updated, split into system changes (sudo) and your `~`. One key confirms.
 3. **Install**: runs unattended, with the output in `~/.local/state/dotfiles/install.log`. A first install takes about 2 GB in `~`.
-4. **Sign in** to GitHub, Claude Code, Codex, pi and Claude's MCP servers, each only while it is not signed in. `n` leaves one for later, `Ctrl-C` ends the open one.
+4. **Sign in** to GitHub, Cloudflare, Claude Code, Codex, pi and Claude's MCP servers, each only while it is not signed in. `n` leaves one for later, `Ctrl-C` ends the open one.
 5. **Summary**: what changed, what failed and why, and the next steps.
 
 Files are copied, so no checkout of this repo stays behind. A config file you edited is kept as `<name>.bak.<time>`.
@@ -31,6 +31,7 @@ Always installed: git, ripgrep, fd, fzf, uv, Python and the [shell setup](docs/t
 | Terminal setup, JetBrainsMono Nerd Font | on | [Terminal](docs/terminal.md). Offered only where they apply |
 | SSH tools | on | [SSH](docs/terminal.md#ssh) |
 | [GitHub CLI](https://cli.github.com) | on | |
+| cloudflared | off | [Cloudflare Tunnel](docs/cloudflared.md), without sudo |
 | Docker | off | Needs sudo. Docker Desktop on macOS; Engine and Compose on Linux, with you in the `docker` group |
 | Tailscale | off | [Tailscale or Headscale](docs/tailscale.md), also without sudo |
 | Karabiner-Elements | off | [Caps Lock for input sources and shortcuts](docs/karabiner.md), macOS only |
