@@ -223,6 +223,30 @@ jobs_draw() { # jobs_draw [all], over the last draw. One line per job: its resul
 job_log() { # job_log JD: its output, for the main log
   printf '==> %s\n' "$(cat "$1.name")"; tr -d '\r' < "$1.log"
 }
+# bash loses a Ctrl-C now and then, or hangs with a busy processor, when it comes while bash waits for a command such as the
+# many that draw the jobs. So a process that does nothing else takes it then and sends USR1, which has no such trouble
+UI_INT=""
+int_away() {
+  [ -z "$UI_INT" ] || return 0
+  rm -f "$TMP/int.ready" "$TMP/int.mine"; trap -p INT USR1 > "$TMP/int.traps"
+  trap 'int_back; kill -INT "$$"' USR1
+  (
+    trap - EXIT TERM QUIT HUP USR1
+    trap 'kill "$!"; [ ! -f "$TMP/int.mine" ] || { kill -USR1 "$$"; exit 0; }' INT; trap 'kill "$!"; exit 0' TERM QUIT HUP
+    sleep 1 & trap -p INT > "$TMP/int.ready" # empty in bash 3.2, where a background process cannot take it: all stays as it was
+    while kill -0 "$$"; do wait "$!"; sleep 1 & done
+  ) >/dev/null 2>&1 </dev/null 3>&- 4>&- &
+  UI_INT="$!"
+}
+int_back() { # the traps as they were; INT first, so that no Ctrl-C falls between
+  local pid="$UI_INT"
+  [ -n "$pid" ] || return 0
+  # shellcheck disable=SC1091 # written by int_away
+  { UI_INT=""; trap - INT; . "$TMP/int.traps"; trap : USR1; }
+  kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
+  # shellcheck disable=SC1091
+  { trap - USR1; . "$TMP/int.traps"; }
+}
 jobs_stop() { # the script ends early: end the jobs and all they started, parents first, and keep their logs
   local i jd pids="" list
   [ ${#J_NAMES[@]} -gt 0 ] || return 0
@@ -252,7 +276,10 @@ jobs_wait() {
   else
     for i in "${!J_NAMES[@]}"; do printf '==> started: %s [t=%ss]\n' "$(cat "$TMP/job.${J_NAMES[$i]}.name")" "$SECONDS"; done
   fi
+  int_away
   while :; do
+    # only one of the two may act on a Ctrl-C: a second signal would cut the cleaning up short
+    if [ -s "$TMP/int.ready" ] && [ ! -f "$TMP/int.mine" ]; then : > "$TMP/int.mine"; trap '' INT; fi
     left=0
     for i in "${!J_NAMES[@]}"; do
       jd="$TMP/job.${J_NAMES[$i]}"
@@ -264,6 +291,7 @@ jobs_wait() {
     [ "$UI" = 0 ] || jobs_draw
     J_TICK=$((J_TICK + 1)); sleep 0.2 2>/dev/null || sleep 1
   done
+  int_back
   wait "${J_PIDS[@]}" 2>/dev/null || true
   if [ -n "$TTY_WAS" ]; then # keys typed meanwhile must not answer the next question
     stty min 0 time 0 </dev/tty 2>/dev/null && cat </dev/tty >/dev/null 2>&1 || true
@@ -1191,7 +1219,7 @@ stopped() {
       "$D" "$INSTALL_LOG" "$N" >&4
   } 2>/dev/null || true
 }
-trap 'rc=$?; jobs_stop || true; spin_stop || true; [ "$UI" = 1 ] && printf "%s[?25h" "$ESC" >&3 || true; tty_back; stopped "$rc"; rm -rf "$TMP"' EXIT
+trap 'rc=$?; trap "" INT USR1; [ -z "$UI_INT" ] || kill "$UI_INT" 2>/dev/null || true; jobs_stop || true; spin_stop || true; [ "$UI" = 1 ] && printf "%s[?25h" "$ESC" >&3 || true; tty_back; stopped "$rc"; rm -rf "$TMP"' EXIT
 SPACE_HOME="$(free_mb "$HOME")"; SPACE_TMP="$(free_mb "$TMP")"
 if [ -n "$SPACE_HOME" ] && [ "$SPACE_HOME" -lt 500 ]; then
   die "only $SPACE_HOME MB free in ~ ($HOME); free at least 2 GB (df -h ~; du -sh ~/.cache ~/.local/share/* | sort -h), then run this again"
