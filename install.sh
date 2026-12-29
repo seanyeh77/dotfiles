@@ -1055,7 +1055,9 @@ case "$PM" in
            NV_REQ=(gcc gcc-c++:g++ make); NV_OPT=(clang-tools-extra:clangd ImageMagick:magick ghostscript:gs) ;;
   pacman)  OS_REQ=(git curl unzip tar gzip xz findutils:find ripgrep:rg)
            OS_OPT=(fd xclip perl wget)
-           NV_REQ=(base-devel); NV_OPT=(clang:clangd imagemagick:magick ghostscript:gs) ;;
+           NV_REQ=(base-devel); NV_OPT=(clang:clangd imagemagick:magick ghostscript:gs)
+           # Node.js needs it; optional, as it is part of gcc-libs where there is no package of this name
+           [ "$WANT_NODE" = 1 ] && OS_OPT+=(libatomic) ;;
   zypper)  OS_REQ=(git curl unzip tar gzip xz findutils:find ripgrep:rg)
            OS_OPT=(fd xclip perl wget)
            NV_REQ=(gcc gcc-c++:g++ make); NV_OPT=(clang-tools:clangd ImageMagick:magick ghostscript:gs) ;;
