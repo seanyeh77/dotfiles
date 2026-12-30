@@ -9,7 +9,8 @@ At the end it prints a URL to sign in; Headscale shows the command its admin has
 
 - **Tailscale SSH** is a sub-item: others on the tailnet can ssh in, as its ACLs allow.
 - On Linux you become the operator, so `tailscale up`, `down` and `status` need no sudo.
-- A rerun switches only Tailscale SSH and, with `TAILSCALE_HOSTNAME`, the name. To change servers, run `tailscale logout` first, then the installer with `DOTFILES_ASK=1`.
+- If the sign-in did not finish, run the installer again: it asks for the server and the name once more, and prints a new URL.
+- Once signed in, a rerun switches only Tailscale SSH and, with `TAILSCALE_HOSTNAME`, the name. To change servers, run `tailscale logout` first, then the installer with `DOTFILES_ASK=1`.
 
 ## On macOS
 

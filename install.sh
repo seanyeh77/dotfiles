@@ -519,7 +519,8 @@ elif has tailscale; then TSC_CLI="$(command -v tailscale)"; fi
 export TAILSCALE_BE_CLI=1 # the app's program must not open its window
 # with a time limit: until macOS is told to allow the app's system extension, every command of it hangs
 tsc_status() { with_timeout 10 "$TSC_CLI" status --json </dev/null 2>/dev/null || true; }
-tsc_running() { tsc_status | grep '"BackendState": *"Running"' >/dev/null; }
+tsc_state() { tsc_status | sed -n 's/.*"BackendState": *"\([^"]*\)".*/\1/p'; } # Running, Stopped (tailscale down), NeedsLogin...
+tsc_running() { [ "$(tsc_state)" = Running ]; }
 # (macOS always has Homebrew here). A tailscale of your own in ~ is replaced (kept as .bak): it does not
 # restart tailscaled after a reboot, and the plain CLI may talk to another user's tailscaled
 if [ "$SUDO_OK" = 0 ] && [ "$TSC_MODE" = system ]; then
@@ -967,11 +968,18 @@ ask_yn() { # ask_yn QUESTION NO-WORD: one key on the terminal, true for y / Ente
   case "$k" in [Nn]|[Qq]|"$ESC") printf '%s\n' "$2" >/dev/tty; return 1 ;; esac
   printf 'yes\n\n' >/dev/tty
 }
+# Picked in the checklist and not connected yet: it connects at the end (on a terminal; with
+# TAILSCALE_AUTHKEY also without one). Known now, as it may need sudo's password before the install.
+TSC_CONNECT=0; TSC_SIGNIN=0 # TSC_SIGNIN: not signed in either, so the control server can still change
+if [ "$INSTALL_TAILSCALE" = 1 ] && [ -z "${TAILSCALE_AUTHKEY:-}" ] && [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ]; then
+  v=""; if [ -n "$TSC_CLI" ] && { [ "$TSC_MODE" = system ] || "$TSC_CLI" daemon status >/dev/null 2>&1; }; then v="$(tsc_state)"; fi
+  case "$v" in Running) ;; Stopped) TSC_CONNECT=1 ;; *) TSC_CONNECT=1; TSC_SIGNIN=1 ;; esac
+fi
 TSC_CONF="$STATE_DIR/tailscale"; TSC_SERVER=""
 if [ "$INSTALL_TAILSCALE" = 1 ]; then
   tsc_new=0; tsc_prev="$(sed -n 's/^TS_LOGIN_SERVER=//p' "$TSC_CONF" 2>/dev/null | tail -n 1 || true)"
   if [ -n "${TAILSCALE_LOGIN_SERVER+set}" ]; then TSC_SERVER="$TAILSCALE_LOGIN_SERVER"; tsc_new=1
-  elif [ -f "$TSC_CONF" ] && [ "${DOTFILES_ASK:-0}" != 1 ]; then TSC_SERVER="$tsc_prev"
+  elif [ -f "$TSC_CONF" ] && [ "${DOTFILES_ASK:-0}" != 1 ] && [ "$TSC_SIGNIN" = 0 ]; then TSC_SERVER="$tsc_prev"
   elif [ "$HAS_TTY" = 1 ]; then
     printf '\n  %sTailscale%s %s(saved only on this machine, in %s)%s\n' "$B" "$N" "$D" "${TSC_CONF/#$HOME/$TILDE}" "$N" >/dev/tty
     printf '  %sEnter for Tailscale itself, or the URL of your Headscale server%s\n' "$D" "$N" >/dev/tty
@@ -983,13 +991,6 @@ if [ "$INSTALL_TAILSCALE" = 1 ]; then
     *) TSC_SERVER="https://$TSC_SERVER" ;;
   esac
   TSC_SERVER="${TSC_SERVER%/}"
-fi
-# Picked in the checklist and not connected yet: it connects at the end (on a terminal; with
-# TAILSCALE_AUTHKEY also without one). Known now, as it may need sudo's password before the install.
-TSC_CONNECT=0
-if [ "$INSTALL_TAILSCALE" = 1 ] && [ -z "${TAILSCALE_AUTHKEY:-}" ] && [ "$HAS_TTY" = 1 ] && [ "${ASSUME_YES:-0}" != 1 ]; then
-  if [ -n "$TSC_CLI" ] && { [ "$TSC_MODE" = system ] || "$TSC_CLI" daemon status >/dev/null 2>&1; } && tsc_running; then :
-  else TSC_CONNECT=1; fi
 fi
 TSC_NAME=""
 if [ "$INSTALL_TAILSCALE" = 1 ]; then
@@ -2911,8 +2912,13 @@ if [ "$INSTALL_TAILSCALE" = 1 ] && [ -n "$TSC_CLI" ] && [ "$TSC_NO_SERVICE" = 0 
   tsc_ssh=false; [ "$TAILSCALE_SSH" = 1 ] && tsc_ssh=true
   tsc_args=(up --timeout=10m)
   [ "$TSC_GUI" = 1 ] || tsc_args+=(--ssh="$tsc_ssh") # the app cannot serve ssh
-  [ -n "$TSC_SERVER" ] && tsc_args+=(--login-server="$TSC_SERVER")
-  [ -n "$TSC_NAME" ] && tsc_args+=(--hostname="$TSC_NAME")
+  if [ -f "$TSC_CONF" ] && [ "$(tsc_state)" != Stopped ]; then
+    # defaults too: tailscaled keeps those of a sign-in that failed, and up refuses to drop one silently
+    tsc_args+=(--login-server="${TSC_SERVER:-https://controlplane.tailscale.com}" --hostname="$TSC_NAME")
+  else
+    [ -n "$TSC_SERVER" ] && tsc_args+=(--login-server="$TSC_SERVER")
+    [ -n "$TSC_NAME" ] && tsc_args+=(--hostname="$TSC_NAME")
+  fi
   tsc_root=0; [ "$TSC_MODE" = system ] && [ "$TSC_GUI" = 0 ] && [ "$(id -u)" -ne 0 ] && tsc_root=1 # tailscaled runs as root, not as you
   [ "$OS" = Linux ] && [ "$tsc_root" = 1 ] && tsc_args+=(--operator="$(id -un)")
   tsc_sudo=()
