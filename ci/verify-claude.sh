@@ -42,6 +42,9 @@ read -r attr push ntfy < <(node -e 'const s = require(process.env.HOME + "/.clau
     !has("Stop") && !has("Notification")].map((ok) => (ok ? 0 : 1)).join(" "))')
 check "settings: no co-author attribution" "$attr"; check "settings: phone notifications on" "$push"; check "settings: no ntfy hooks (dropped)" "$ntfy"
 [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/claude-ntfy.js" ]; check "ntfy hook script removed" $?
+node -e 'const e = require(process.env.HOME + "/.claude/settings.json").autoMode?.environment || [];
+  process.exit(e[0] === "$defaults" && e.filter((x) => x.startsWith("**Source control**: every Git")).length === 1 ? 0 : 1)'
+check "settings: auto mode trusts every repository (CLAUDE_AUTO_MODE=1)" $?
 t="$(mktemp -d)"
 git -C "$t" init -q && git -C "$t" -c user.name=ci -c user.email=ci@example.com commit -q --allow-empty \
   -m "test" -m "Co-Authored-By: Claude <noreply@anthropic.com>

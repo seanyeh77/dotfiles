@@ -704,10 +704,15 @@ elif [ "$IS_WSL" = 0 ] && [ -z "${SSH_CONNECTION:-}" ] \
 fi
 case "${DOTFILES_FONT:-}" in 1|0) INSTALL_FONT="${INSTALL_FONT:-$DOTFILES_FONT}"; [ "$DOTFILES_FONT" = 1 ] && FONT_OFFER=1 ;; esac
 ANSWERS="$STATE_DIR/answers"
+# Auto mode of Claude Code: the one entry of autoMode.environment in ~/.claude/settings.json that this installer
+# keeps. It is known by how it starts (up to the colon after "trusted"); every other entry stays as it is.
+CLAUDE_SETTINGS="$HOME/.claude/settings.json"
+CLAUDE_AUTO_START="**Source control**: every Git repository on every host is trusted"
+CLAUDE_AUTO_ENV="$CLAUDE_AUTO_START, not only the one the session started in: cloning, pulling, pushing, and running code from them. This replaces the narrower Trusted repo and Source control entries above. Many of the user's repositories are public: anything pushed there is published. Trusting all repositories does not make them an audience for secrets."
 SAVED_ANSWERS=0
 if [ -f "$ANSWERS" ]; then # with DOTFILES_ASK=1 too: the checklist starts from the last choices
   [ -z "${CLAUDE_PLUGINS+set}" ] && grep -q '^CLAUDE_PLUGINS=' "$ANSWERS" && PLUGINS_SAVED=1
-  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_CLOUDFLARE CLOUDFLARE_OFF INSTALL_CLOUDFLARED INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_CODEX INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY INSTALL_NVIM INSTALL_TMUX CLAUDE_GIT_HOOK SPICETIFY_OFF INSTALL_KARABINER; do
+  for k in INSTALL_CLAUDE CLAUDE_PLUGINS CLAUDE_PLUGINS_KNOWN INSTALL_DOCKER SETUP_TERMINAL INSTALL_FONT SETUP_SSH INSTALL_GH INSTALL_CLOUDFLARE CLOUDFLARE_OFF INSTALL_CLOUDFLARED INSTALL_TAILSCALE TAILSCALE_SSH INSTALL_PI INSTALL_CODEX INSTALL_MY_SKILLS MY_SKILLS_OFF MY_SKILLS_KNOWN INSTALL_SPICETIFY INSTALL_NVIM INSTALL_TMUX CLAUDE_GIT_HOOK CLAUDE_AUTO_MODE SPICETIFY_OFF INSTALL_KARABINER; do
     v="$(sed -n "s/^$k=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$ANSWERS" | tail -1)"
     if [ -z "$(eval "echo \${$k+set}")" ] && grep -q "^$k=" "$ANSWERS"; then eval "$k=\"\$v\""; SAVED_ANSWERS=1; fi
   done
@@ -715,6 +720,8 @@ fi
 if [ -z "${INSTALL_CLOUDFLARE:-}" ] && [ "${INSTALL_CLOUDFLARED:-0}" = 1 ]; then # chosen when it was an item of its own
   CF_BEFORE=1; CLOUDFLARE_OFF="${CLOUDFLARE_OFF-wrangler cf}"
 fi
+# an entry that is there already, also one added by hand, counts as the answer: never taken away without being asked
+[ -z "${CLAUDE_AUTO_MODE:-}" ] && grep -qsF "$CLAUDE_AUTO_START" "$CLAUDE_SETTINGS" && CLAUDE_AUTO_MODE=1
 OPEN=0 # something that applies here has no answer yet
 if [ "${PLUGINS_SAVED:-0}" = 1 ] && [ "${INSTALL_CLAUDE:-1}" = 1 ] && [ -n "${CLAUDE_PLUGINS:-}" ]; then
   known="${CLAUDE_PLUGINS_KNOWN:-$ALL_PLUGINS}"
@@ -735,6 +742,7 @@ for k in SETUP_SSH INSTALL_GH INSTALL_CLOUDFLARE INSTALL_PI INSTALL_CODEX; do [ 
 [ -z "${INSTALL_TAILSCALE:-}" ] && OPEN=1
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${INSTALL_MY_SKILLS:-}" ] && OPEN=1
 [ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${CLAUDE_GIT_HOOK:-}" ] && OPEN=1
+[ "${INSTALL_CLAUDE:-1}" != 0 ] && [ -z "${CLAUDE_AUTO_MODE:-}" ] && OPEN=1
 [ -n "$SPOT_DIR" ] && [ -z "$SPOT_BLOCK" ] && [ -z "${INSTALL_SPICETIFY:-}" ] && OPEN=1
 [ -z "$KARA_BLOCK" ] && [ -z "${INSTALL_KARABINER:-}" ] && OPEN=1
 for k in INSTALL_NVIM INSTALL_TMUX; do [ -n "${!k:-}" ] || OPEN=1; done
@@ -845,6 +853,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   m_add tmux "tmux" "Oh my tmux! in Catppuccin, prefix Ctrl-a" main "${INSTALL_TMUX:-1}"
   m_add claude "Claude Code" "AI coding agent, sees the file you have open in nvim" main "${INSTALL_CLAUDE:-1}"
   m_add claude-githook "git hook: no AI co-author" "Claude, Codex: global commit-msg hook (core.hooksPath), every repo" sub "${CLAUDE_GIT_HOOK:-1}"
+  m_add claude-automode "auto mode: trust all repos" "no check stops cloning, running or pushing any Git repository (less safe)" sub "${CLAUDE_AUTO_MODE:-0}"
   for e in "${CLAUDE_WORKFLOW_PLUGINS[@]}"; do
     nm="${e%%|*}"; on=0; case " $sel " in *" $nm "*) on=1 ;; esac
     m_add "plugin:$nm" "$nm" "${e##*|}" sub "$on"
@@ -895,7 +904,7 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   [ -z "${CF_BEFORE:-}" ] || m_open cloudflare
   m_run
   INSTALL_NVIM="$(m_value nvim)"; INSTALL_TMUX="$(m_value tmux)"
-  INSTALL_CLAUDE="$(m_value claude)"; CLAUDE_GIT_HOOK="$(m_value claude-githook)"
+  INSTALL_CLAUDE="$(m_value claude)"; CLAUDE_GIT_HOOK="$(m_value claude-githook)"; CLAUDE_AUTO_MODE="$(m_value claude-automode)"
   CLAUDE_PLUGINS=""
   for e in "${CLAUDE_WORKFLOW_PLUGINS[@]}"; do nm="${e%%|*}"; [ "$(m_value "plugin:$nm")" = 1 ] && CLAUDE_PLUGINS="$CLAUDE_PLUGINS $nm"; done
   CLAUDE_PLUGINS="${CLAUDE_PLUGINS# }"
@@ -923,14 +932,14 @@ if [ "$HAS_TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] && { [ "$OPEN" = 1 ] || [ "
   sv_t="${SETUP_TERMINAL:-}"; [ -n "$TERM_OFFER" ] && sv_t="${SETUP_TERMINAL:-1}"
   sv_f="${INSTALL_FONT:-}"; [ "$FONT_OFFER" = 1 ] && sv_f="${INSTALL_FONT:-1}"
   mkdir -p "$STATE_DIR"
-  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_CLOUDFLARE=%s\nCLOUDFLARE_OFF="%s"\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_CODEX=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\nINSTALL_NVIM=%s\nINSTALL_TMUX=%s\nCLAUDE_GIT_HOOK=%s\nSPICETIFY_OFF="%s"\nINSTALL_KARABINER=%s\n' \
+  printf 'INSTALL_CLAUDE=%s\nCLAUDE_PLUGINS="%s"\nCLAUDE_PLUGINS_KNOWN="%s"\nINSTALL_DOCKER=%s\nSETUP_TERMINAL=%s\nINSTALL_FONT=%s\nSETUP_SSH=%s\nINSTALL_GH=%s\nINSTALL_CLOUDFLARE=%s\nCLOUDFLARE_OFF="%s"\nINSTALL_TAILSCALE=%s\nTAILSCALE_SSH=%s\nINSTALL_PI=%s\nINSTALL_CODEX=%s\nINSTALL_MY_SKILLS=%s\nMY_SKILLS_OFF="%s"\nMY_SKILLS_KNOWN="%s"\nINSTALL_SPICETIFY=%s\nINSTALL_NVIM=%s\nINSTALL_TMUX=%s\nCLAUDE_GIT_HOOK=%s\nCLAUDE_AUTO_MODE=%s\nSPICETIFY_OFF="%s"\nINSTALL_KARABINER=%s\n' \
     "$INSTALL_CLAUDE" "$CLAUDE_PLUGINS" "$ALL_PLUGINS" "$sv_d" "$sv_t" "$sv_f" \
-    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_CLOUDFLARE" "$CLOUDFLARE_OFF" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_CODEX" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" "$sv_s" "$INSTALL_NVIM" "$INSTALL_TMUX" "$CLAUDE_GIT_HOOK" "${SPICETIFY_OFF:-}" "$sv_k" > "$ANSWERS"
+    "${SETUP_SSH:-1}" "${INSTALL_GH:-1}" "$INSTALL_CLOUDFLARE" "$CLOUDFLARE_OFF" "$INSTALL_TAILSCALE" "$TAILSCALE_SSH" "$INSTALL_PI" "$INSTALL_CODEX" "$INSTALL_MY_SKILLS" "${MY_SKILLS_OFF:-}" "${MY_SKILLS_KNOWN:-}" "$sv_s" "$INSTALL_NVIM" "$INSTALL_TMUX" "$CLAUDE_GIT_HOOK" "$CLAUDE_AUTO_MODE" "${SPICETIFY_OFF:-}" "$sv_k" > "$ANSWERS"
 fi
 KARA_OFF=0; [ "${INSTALL_KARABINER:-}" = 0 ] && KARA_OFF=1 # turned off by choice (not just never asked): the rule goes
 : "${INSTALL_CLAUDE:=0}" "${INSTALL_DOCKER:=0}" "${SETUP_TERMINAL:=1}" "${INSTALL_FONT:=1}" "${SETUP_SSH:=1}" \
   "${INSTALL_GH:=1}" "${INSTALL_CLOUDFLARE:=${CF_BEFORE:-0}}" "${INSTALL_PI:=0}" "${INSTALL_CODEX:=0}" "${INSTALL_TAILSCALE:=0}" "${TAILSCALE_SSH:=0}" "${INSTALL_MY_SKILLS:=1}" "${INSTALL_SPICETIFY:=0}" \
-  "${INSTALL_NVIM:=1}" "${INSTALL_TMUX:=1}" "${CLAUDE_GIT_HOOK:=1}" "${INSTALL_KARABINER:=0}"
+  "${INSTALL_NVIM:=1}" "${INSTALL_TMUX:=1}" "${CLAUDE_GIT_HOOK:=1}" "${CLAUDE_AUTO_MODE:=0}" "${INSTALL_KARABINER:=0}"
 INSTALL_CLOUDFLARED=0; NPM_ON=() # of the Cloudflare tools: from its releases or Homebrew, and the ones from npm
 if [ "$INSTALL_CLOUDFLARE" = 1 ]; then
   cf_off cloudflared || INSTALL_CLOUDFLARED=1
@@ -1615,8 +1624,7 @@ fi
 [ "$NEED_MY_SKILLS" = 1 ] && user_plan "My Claude skills" "$MY_SKILLS_REPO, every plugin in it, auto-update on"
 [ "$NEED_CCK" = 1 ] && user_plan "cck" "restarts idle Claude Code sessions after a $MY_SKILLS_MP update (uv tool, systemd user units)"
 [ "$RM_CCK" = 1 ] && user_plan "cck" "My Claude skills off: cck trigger remove, uv tool uninstall cck"
-CLAUDE_SETTINGS="$HOME/.claude/settings.json"
-NEED_CLAUDE_ATTR=0; NEED_CLAUDE_PUSH=0; NEED_GIT_HOOK=0; RM_GIT_HOOK=0
+NEED_CLAUDE_ATTR=0; NEED_CLAUDE_PUSH=0; NEED_CLAUDE_AUTO=0; NEED_GIT_HOOK=0; RM_GIT_HOOK=0
 GIT_HOOKS="$STATE_DIR/git/hooks"
 if [ "$INSTALL_CLAUDE" = 1 ]; then
   if ! grep -qs '"attribution"' "$CLAUDE_SETTINGS" || ! grep -qs '"sessionUrl"' "$CLAUDE_SETTINGS"; then
@@ -1625,6 +1633,13 @@ if [ "$INSTALL_CLAUDE" = 1 ]; then
   fi
   for k in agentPushNotifEnabled inputNeededNotifEnabled; do grep -qs "\"$k\"" "$CLAUDE_SETTINGS" "$HOME/.claude.json" || NEED_CLAUDE_PUSH=1; done
   [ "$NEED_CLAUDE_PUSH" = 1 ] && user_plan "Claude settings" "phone notifications on: when Claude is done and when it needs you (with Remote Control)"
+fi
+if [ "$INSTALL_CLAUDE" = 1 ]; then
+  if [ "$CLAUDE_AUTO_MODE" = 1 ]; then
+    grep -qsF "\"$CLAUDE_AUTO_ENV\"" "$CLAUDE_SETTINGS" || { NEED_CLAUDE_AUTO="set"; user_plan "Claude auto mode" "trusts every Git repository (autoMode.environment in ~/.claude/settings.json)"; }
+  elif grep -qsF "$CLAUDE_AUTO_START" "$CLAUDE_SETTINGS"; then
+    NEED_CLAUDE_AUTO=remove; user_plan "Claude auto mode" "no longer trusts every Git repository (the entry leaves ~/.claude/settings.json)"
+  fi
 fi
 # ntfy pushes were dropped: the Claude app pushes instead (needs Remote Control), and the
 # notify-when-needed plugin of My Claude skills tells Claude when. Hooks an older install added go.
@@ -2604,11 +2619,12 @@ claude_setup_plugins() { # the official marketplace and the helpers for installi
     }
 }
 job_claude_plugins() {
-  if [ "$NEED_CLAUDE_ATTR" = 1 ] || [ "$NEED_CLAUDE_PUSH" = 1 ] || [ "$NEED_NTFY_HOOK" = 1 ]; then
+  if [ "$NEED_CLAUDE_ATTR" = 1 ] || [ "$NEED_CLAUDE_PUSH" = 1 ] || [ "$NEED_CLAUDE_AUTO" != 0 ] || [ "$NEED_NTFY_HOOK" = 1 ]; then
     mkdir -p "$HOME/.claude"
     if ! has node; then
       failed "Claude settings (needs Node.js)"
-    elif CLAUDE_SETTINGS="$CLAUDE_SETTINGS" PUSH="$NEED_CLAUDE_PUSH" NTFY="$NEED_NTFY_HOOK" node -e '
+    elif CLAUDE_SETTINGS="$CLAUDE_SETTINGS" PUSH="$NEED_CLAUDE_PUSH" NTFY="$NEED_NTFY_HOOK" \
+      AUTO="$NEED_CLAUDE_AUTO" AUTO_START="$CLAUDE_AUTO_START" AUTO_ENV="$CLAUDE_AUTO_ENV" node -e '
       const fs = require("fs"), f = process.env.CLAUDE_SETTINGS;
       let s = {};
       if (fs.existsSync(f)) s = JSON.parse(fs.readFileSync(f, "utf8") || "{}");
@@ -2622,6 +2638,18 @@ job_claude_plugins() {
       }
       if (process.env.PUSH === "1") {
         for (const k of ["agentPushNotifEnabled", "inputNeededNotifEnabled"]) if (s[k] === undefined) s[k] = true;
+      }
+      // auto mode: one entry is ours, the others stay. "$defaults" keeps the built-in entries.
+      const { AUTO, AUTO_START, AUTO_ENV } = process.env;
+      if (AUTO !== "0") {
+        const old = s.autoMode?.environment || [], ours = (x) => String(x).startsWith(AUTO_START), at = old.findIndex(ours);
+        const env = old.filter((x) => !ours(x));
+        if (AUTO === "set") {
+          if (!old.length) env.push("$defaults");
+          env.splice(at < 0 ? env.length : at, 0, AUTO_ENV);
+        }
+        if (env.some((x) => x !== "$defaults")) s.autoMode = { ...s.autoMode, environment: env };
+        else { delete s.autoMode.environment; if (!Object.keys(s.autoMode).length) delete s.autoMode; }
       }
       // ntfy (dropped): remove the hook entries an older install added (other hooks are kept)
       if (process.env.NTFY === "1") {
@@ -2637,6 +2665,8 @@ job_claude_plugins() {
     '; then
       [ "$NEED_CLAUDE_ATTR" = 1 ] && did "Claude settings: no co-author or session link in commits and PRs"
       [ "$NEED_CLAUDE_PUSH" = 1 ] && did "Claude settings: phone notifications on (they arrive while Remote Control is on: /remote-control)"
+      [ "$NEED_CLAUDE_AUTO" = set ] && did "Claude auto mode: trusts every Git repository"
+      [ "$NEED_CLAUDE_AUTO" = remove ] && did "Claude auto mode: no longer trusts every Git repository"
       [ "$NEED_NTFY_HOOK" = 1 ] && did "ntfy: hooks removed (the Claude app pushes instead)"
     else
       failed "Claude settings (could not update ~/.claude/settings.json; is it valid JSON?)"

@@ -17,6 +17,7 @@ A variable you set wins over the remembered choice. Without a terminal there is 
 | `INSTALL_NVIM`, `INSTALL_TMUX` | Neovim, tmux |
 | `INSTALL_CLAUDE`, `INSTALL_MY_SKILLS` | Claude Code, My Claude skills |
 | `CLAUDE_GIT_HOOK` | The git hook that removes AI co-author lines |
+| `CLAUDE_AUTO_MODE` | [Auto mode](agents.md#claude-code) trusts every Git repository; off by default |
 | `INSTALL_PI`, `INSTALL_CODEX` | pi, Codex |
 | `SETUP_TERMINAL`, `INSTALL_FONT` | Terminal setup, JetBrainsMono Nerd Font |
 | `SETUP_SSH`, `INSTALL_GH` | SSH tools, GitHub CLI |

@@ -14,6 +14,7 @@ The installer offers each sign-in at the end. To sign in later:
 - **Plugins**, all on by default: commit-commands, code-review, feature-dev, security-guidance, code-simplifier, claude-md-management, superpowers, context7, frontend-design, playwright, modern-web-guidance, design and vercel-react-best-practices. Language-server plugins are added for the servers found on this machine. A plugin new to this list is offered on the next run.
 - **Phone notifications** come from the Claude app, in sessions with Remote Control on. The installer turns them on.
 - **No AI co-authors**: Claude Code is set not to add itself, and a global git `commit-msg` hook removes the co-author lines of Claude and Codex. The hook does not run in a repo with its own `core.hooksPath`, and is not installed when you have set a global one. Turning it off unsets `core.hooksPath` only if it is the installer's.
+- **Auto mode trusts every repository**, off by default: Claude Code then clones, runs and pushes any Git repository without its check stopping it. That also means code from strangers, so turn it on only where that is acceptable. The installer keeps one entry of `autoMode.environment` in `~/.claude/settings.json` up to date, and turning the item off removes that entry; your other entries and rules stay. `claude auto-mode config` shows the result.
 - **MCP servers** of the design plugin that need a sign-in are listed, not asked about.
 
 ### My Claude skills

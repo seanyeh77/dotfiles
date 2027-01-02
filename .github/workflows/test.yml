@@ -49,6 +49,7 @@ jobs:
         env:
           DOTFILES_DIR: ${{ github.workspace }}
           INSTALL_CLAUDE: ${{ matrix.claude && '1' || '0' }}
+          CLAUDE_AUTO_MODE: "1"
           INSTALL_KARABINER: ${{ matrix.karabiner && '1' || '0' }}
           INSTALL_CLOUDFLARE: "1"
           INSTALL_TAILSCALE: ${{ matrix.tailscale && '1' || '0' }}
